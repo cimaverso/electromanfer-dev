@@ -216,7 +216,7 @@ export default function DashboardPage() {
               {metricas.cotizaciones_recientes.map((cot) => (
                 <tr key={cot.id}>
                   <td>
-                    <span className="dashboard__consecutivo">{cot.consecutivo}</span>
+                    <span className="dashboard__consecutivo">{cot.etiqueta}</span>
                   </td>
                   <td>{cot.cliente}</td>
                   <td>

@@ -14,6 +14,7 @@ import HistorialTable from '../components/cotizaciones/HistorialTable'
 import BuzonPanel from '../components/cotizaciones/Buzon/BuzonPanel'
 import Toast from '../components/common/Toast'
 import './CotizacionesPage.css'
+import { etiquetaCotizacion } from '../../utils/cotizacionNombre'
 
 const TABS_BASE = [
   { id: 'productos', label: 'Productos seleccionados' },
@@ -105,7 +106,7 @@ export default function CotizacionesPage() {
     if (editandoId) {
       const result = await editar(editandoId, payload)
       if (result.success) {
-        showToast(`Cotización ${result.data.consecutivo} actualizada`, 'success')
+        showToast(`Cotización ${etiquetaCotizacion(result.data)} actualizada`, 'success')
         setTabActivo('preview')
         setTimeout(() => { clearDraft(); cargarHistorial() }, 50)
       } else {
@@ -116,7 +117,7 @@ export default function CotizacionesPage() {
 
     const result = await crear(payload)
     if (result.success) {
-      showToast(`Cotización ${result.data.consecutivo} generada`, 'success')
+      showToast(`Cotización ${etiquetaCotizacion(result.data)} generada`, 'success')
       setTabActivo('preview')
       setTimeout(() => { clearDraft(); cargarHistorial() }, 50)
     } else {
@@ -147,7 +148,7 @@ export default function CotizacionesPage() {
     }
     loadFromHistorial(cotCompleta)
     setTabActivo('productos')
-    showToast(`Editando cotización ${cotCompleta.consecutivo}`, 'info')
+    showToast(`Editando cotización ${etiquetaCotizacion(cotCompleta)}`, 'info')
   }
 
   const handleEmail = async (id, payload) => {

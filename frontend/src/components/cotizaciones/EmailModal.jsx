@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { listarFirmas, subirFirma, eliminarFirma, guardarFirmaPreferida } from '../../api/firmasApi'
 import { generarPdfCotizacion } from '../../utils/pdfGenerator'
 import './EmailModal.css'
+import { etiquetaCotizacion, nombreArchivoCotizacion } from '../../utils/cotizacionNombre'
 
 // ── Helper: carga imagen como base64 ─────────────────────────────────────────
 function cargarBase64(url) {
@@ -36,14 +37,13 @@ export default function EmailModal({ cotizacion, onEnviar, onClose, loading = fa
   const nombreCliente = cotizacion?.clientes?.nombre_contacto
     || cotizacion?.clientes?.nombre_razon_social
     || 'Cliente'
-  const empresa = cotizacion?.clientes?.nombre_razon_social || ''
-  const numCot = cotizacion?.consecutivo || ''
+  const numCot = etiquetaCotizacion(cotizacion)
 
   // ── Estado del formulario ─────────────────────────────────────────────────
   const [destino, setDestino] = useState(cotizacion?.cliente?.email || '')
   const [asunto, setAsunto] = useState(`Cotización ${numCot} - ELECTROMANFER LTDA.`)
   const [cuerpo, setCuerpo] = useState(
-    `Estimado Cliente ${nombreCliente}:\n\nReciba un cordial saludo. En atención a su solicitud, adjunto cotización:\n\nNúmero Cotización: ${numCot}\n${empresa}\n\nQuedamos atentos a cualquier inquietud o comentario adicional.\n\nAtentamente,`
+    `Estimado Cliente ${nombreCliente}:\n\nReciba un cordial saludo. En atención a su solicitud, adjunto cotización:\n\nNúmero Cotización: ${numCot}\n\nQuedamos atentos a cualquier inquietud o comentario adicional.\n\nAtentamente,`
   )
 
   // ── Firmas ────────────────────────────────────────────────────────────────
@@ -210,7 +210,7 @@ export default function EmailModal({ cotizacion, onEnviar, onClose, loading = fa
       const base64 = pdfB64Ref.current.split(',')[1] || pdfB64Ref.current
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
       const blob = new Blob([bytes], { type: 'application/pdf' })
-      formData.append('pdf_cotizacion', blob, `${cotizacion.consecutivo}.pdf`)
+      formData.append('pdf_cotizacion', blob, nombreArchivoCotizacion(cotizacion))
     }
 
     const imagenesUrls = imagenesAdj.map(a => ({ url: a.url, nombre: a.nombre })).filter(a => a.url)

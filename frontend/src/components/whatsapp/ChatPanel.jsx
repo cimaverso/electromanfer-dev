@@ -12,6 +12,7 @@ import { buildTextoGuia } from '../../utils/guiaMensajes'
 import { formatTelefono, nombreVisible, sinNombreGuardado } from '../../utils/formatTelefono'
 import AvatarChat from './AvatarChat'
 import './ChatPanel.css'
+import { etiquetaCotizacion } from '../../utils/cotizacionNombre'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function formatFecha(iso) {
@@ -621,7 +622,7 @@ export default function ChatPanel({ chatInicialId = null, onChatMontado = null }
     if (!chatActivo) return
 
     if (!blobUrl) {
-      setErrorEnvio(`La cotización ${cotizacion?.consecutivo || ''} se creó, pero falló la generación del PDF. Revísala en el módulo de Cotizaciones y envíala manualmente.`)
+      setErrorEnvio(`La cotización ${etiquetaCotizacion(cotizacion)} se creó, pero falló la generación del PDF. Revísala en el módulo de Cotizaciones y envíala manualmente.`)
       return
     }
 
@@ -653,7 +654,7 @@ export default function ChatPanel({ chatInicialId = null, onChatMontado = null }
     if (!chatActivo) return
     const seleccionados = adjuntosPendientes.filter((a) => a.seleccionado)
     if (seleccionados.length === 0) return
-    const consecutivo = pendiente?.cotizacion?.consecutivo || ''
+    const consecutivo = etiquetaCotizacion(pendiente?.cotizacion)
     quitarAdjuntosPendientes()
 
     const fallos = []

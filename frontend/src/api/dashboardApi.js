@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient'
+import { etiquetaCotizacion } from '../utils/cotizacionNombre'
 
 // Convierte un timestamp UTC de la DB a fecha Colombia (YYYY-MM-DD)
 const fechaColombia = (isoString) => {
@@ -35,6 +36,7 @@ export async function getMetricas() {
   const cotizaciones_recientes = cotizaciones.slice(0, 5).map((c) => ({
     id:          c.id,
     consecutivo: c.consecutivo,
+    etiqueta:    etiquetaCotizacion(c),
     cliente:     c.clientes?.nombre_razon_social || 'Sin cliente',
     total:       c.total,
     estado:      c.estado,

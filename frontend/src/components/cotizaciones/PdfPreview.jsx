@@ -5,6 +5,7 @@ import SeleccionarChatModal from '../whatsapp/SeleccionarChatModal'
 import { useWhatsapp } from '../../hooks/useWhatsapp'
 import './PdfPreview.css'
 import { getRecursos } from '../../api/recursosApi'
+import { etiquetaCotizacion, nombreArchivoCotizacion } from '../../utils/cotizacionNombre'
 
 function formatCOP(value) {
   if (!value && value !== 0) return '—'
@@ -102,7 +103,7 @@ export default function PdfPreview({
     if (!blobUrl) return
     const a = document.createElement('a')
     a.href = blobUrl
-    a.download = `${cotizacion.consecutivo}.pdf`
+    a.download = nombreArchivoCotizacion(cotizacion)
     a.click()
   }
 
@@ -117,10 +118,10 @@ export default function PdfPreview({
     setEnviandoWa(true)
     try {
       const blob = await fetch(blobUrl).then((r) => r.blob())
-      const archivo = new File([blob], `${cotizacion.consecutivo}.pdf`, { type: 'application/pdf' })
+      const archivo = new File([blob], nombreArchivoCotizacion(cotizacion), { type: 'application/pdf' })
       const formData = new FormData()
       formData.append('archivo', archivo)
-      formData.append('texto', `Hola, te compartimos la cotización ${cotizacion.consecutivo} generada por ELECTROMANFER LTDA. Quedamos atentos.`)
+      formData.append('texto', `Hola, te compartimos la cotización ${etiquetaCotizacion(cotizacion)} generada por ELECTROMANFER LTDA. Quedamos atentos.`)
       await enviarWaAdjunto(chat.id, formData)
     } catch (e) {
       console.error('Error enviando cotización por WhatsApp:', e)
@@ -133,7 +134,7 @@ export default function PdfPreview({
   const handleAdjuntarAHilo = () => {
     if (!blobUrl || !onAdjuntarAHilo) return
     // Pasa el blobUrl para que BuzonPanel lo pre-adjunte en la barra de respuesta
-    onAdjuntarAHilo({ blobUrl, nombreArchivo: `${cotizacion.consecutivo}.pdf` })
+    onAdjuntarAHilo({ blobUrl, nombreArchivo: nombreArchivoCotizacion(cotizacion) })
   }
 
   return (
@@ -143,7 +144,7 @@ export default function PdfPreview({
         {/* ── Barra superior ── */}
         <div className="pdf-preview__toolbar">
           <div className="pdf-preview__toolbar-left">
-            <span className="pdf-preview__consecutivo">{cotizacion.consecutivo}</span>
+            <span className="pdf-preview__consecutivo">{etiquetaCotizacion(cotizacion)}</span>
             <span className="u-badge u-badge--success">Generada</span>
             <div className="pdf-preview__totales">
               <span className="pdf-preview__total-chip">
@@ -215,7 +216,7 @@ export default function PdfPreview({
 
         {mostrarSeleccionarChat && (
           <SeleccionarChatModal
-            titulo={`Enviar cotización ${cotizacion.consecutivo}`}
+            titulo={`Enviar cotización ${etiquetaCotizacion(cotizacion)}`}
             onSeleccionar={handleSeleccionarChatWa}
             onClose={() => setMostrarSeleccionarChat(false)}
           />
@@ -234,7 +235,7 @@ export default function PdfPreview({
             <iframe
               src={blobUrl}
               className="pdf-preview__iframe"
-              title={`Vista previa ${cotizacion.consecutivo}`}
+              title={`Vista previa ${etiquetaCotizacion(cotizacion)}`}
             />
           )}
 

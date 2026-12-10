@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf'
+import { etiquetaCotizacion, nombreArchivoCotizacion } from './cotizacionNombre'
 const API_BASE = import.meta.env.VITE_API_BASE_URL?.replace(/\/api$/, '') || ''
 
 
@@ -245,11 +246,21 @@ export async function generarPdfCotizacion(
     // Número cotización derecha en verde
     doc.setFillColor(...VERDE)
     const cotLabel = `COTIZACIÓN: ${numeroCot}`
+    // Nombres de cliente largos: reducir la letra para no pisar la fecha
+    doc.setFont('helvetica', 'bold')
+    const maxCotW = PAGE_W - MARGEN * 2 - 40
+    let cotFont = 8
+    doc.setFontSize(cotFont)
+    while (doc.getTextWidth(cotLabel) + 8 > maxCotW && cotFont > 5.5) {
+      cotFont -= 0.5
+      doc.setFontSize(cotFont)
+    }
     const cotW = doc.getTextWidth(cotLabel) + 8
     doc.roundedRect(PAGE_W - MARGEN - cotW, yFranja + 1.5, cotW, 7, 1, 1, 'F')
     doc.setTextColor(...BLANCO)
     doc.setFont('helvetica', 'bold')
     doc.text(cotLabel, PAGE_W - MARGEN - cotW / 2, yFranja + 6.5, { align: 'center' })
+    doc.setFontSize(8)
 
     // Imagen pie
     if (pieB64) {
@@ -296,7 +307,7 @@ export async function generarPdfCotizacion(
 
   // ── Página 1 ──────────────────────────────────────────────────────────────
   const fecha = formatFecha(cotizacion.created_at || new Date().toISOString())
-  const numeroCot = cotizacion.consecutivo
+  const numeroCot = etiquetaCotizacion(cotizacion)
 
   dibujarEncabezadoPie(numeroCot, fecha)
 
@@ -485,7 +496,7 @@ export async function generarPdfCotizacion(
 
   // ── Output ────────────────────────────────────────────────────────────────
   if (descargar) {
-    doc.save(`${cotizacion.consecutivo}.pdf`)
+    doc.save(nombreArchivoCotizacion(cotizacion))
     return null
   }
 

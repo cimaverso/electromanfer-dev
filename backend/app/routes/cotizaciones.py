@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from app.core.db import get_db
@@ -73,6 +74,10 @@ async def enviar_cotizacion_email(
         raise HTTPException(status_code=404, detail="Cotización no encontrada")
 
     pdf_bytes = await pdf_cotizacion.read()
+    # Nombre visible: "NOMBRE CLIENTE COT-2026-0001" (el consecutivo guardado no cambia)
+    nombre_cliente = (cotizacion.clientes.nombre_razon_social if cotizacion.clientes else "") or ""
+    etiqueta = " ".join(p for p in [nombre_cliente.strip().upper(), cotizacion.consecutivo] if p)
+    nombre_pdf = re.sub(r'[\\/:*?"<>|]+', "", etiqueta).strip() + ".pdf"
 
     imagenes_urls = json.loads(adjuntos_imagenes_urls) if adjuntos_imagenes_urls else []
     fichas_urls = json.loads(adjuntos_pdfs_urls) if adjuntos_pdfs_urls else []
@@ -100,9 +105,9 @@ async def enviar_cotizacion_email(
         asunto=asunto,
         cuerpo=cuerpo,
         pdf_bytes=pdf_bytes,
-        nombre_pdf=f"{cotizacion.consecutivo}.pdf",
+        nombre_pdf=nombre_pdf,
         firma_url=firma_url,
-        consecutivo=cotizacion.consecutivo,
+        consecutivo=etiqueta,
         adjuntos=adjuntos_urls if adjuntos_urls else None,
         in_reply_to=in_reply_to,
         references=references,

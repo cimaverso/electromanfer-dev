@@ -3,6 +3,7 @@ import EmptyState from '../common/EmptyState'
 import LoadingSpinner from '../common/LoadingSpinner'
 import './HistorialTable.css'
 import { useAuth } from '../../hooks/useAuth'
+import { etiquetaCotizacion } from '../../utils/cotizacionNombre'
 
 function formatCOP(value) {
   if (!value && value !== 0) return '—'
@@ -208,7 +209,7 @@ export default function HistorialTable({
               {historial.map((cot) => (
                 <tr key={cot.id}>
                   <td>
-                    <span className="hist-table__consecutivo">{cot.consecutivo}</span>
+                    <span className="hist-table__consecutivo">{etiquetaCotizacion(cot)}</span>
                   </td>
                   <td>
                     <span className="hist-table__cliente">

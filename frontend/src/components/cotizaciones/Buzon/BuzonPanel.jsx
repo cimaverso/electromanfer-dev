@@ -6,6 +6,7 @@ import axiosClient from '../../../api/axiosClient'
 import { listarFirmas, guardarFirmaPreferida, subirFirma } from '../../../api/firmasApi'
 import { buildTextoGuia } from '../../../utils/guiaMensajes'
 import './BuzonPanel.css'
+import { etiquetaCotizacion, nombreArchivoCotizacion } from '../../../utils/cotizacionNombre'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -808,12 +809,12 @@ export default function BuzonPanel({ onGenerarCotizacion, hiloInicialId = null, 
         const blob = await fetch(adjuntoReply.blobUrl).then((r) => r.blob())
         const formData = new FormData()
         formData.append('destino', hiloActivo?.email_remitente || '')
-        formData.append('asunto', hiloActivo?.asunto ? `Re: ${hiloActivo.asunto}` : `Cotización ${adjuntoReply.cotizacion.consecutivo}`)
-        formData.append('cuerpo', texto.trim() || `Estimado cliente, adjuntamos la cotización ${adjuntoReply.cotizacion.consecutivo}. Quedamos atentos.`)
+        formData.append('asunto', hiloActivo?.asunto ? `Re: ${hiloActivo.asunto}` : `Cotización ${etiquetaCotizacion(adjuntoReply.cotizacion)}`)
+        formData.append('cuerpo', texto.trim() || `Estimado cliente, adjuntamos la cotización ${etiquetaCotizacion(adjuntoReply.cotizacion)}. Quedamos atentos.`)
         formData.append('in_reply_to', hiloActivo?.last_message_id || hiloActivo?.message_id || '')
         formData.append('references', hiloActivo?.last_message_id || hiloActivo?.message_id || '')
         if (firmaSeleccionada?.url) formData.append('firma_url', firmaSeleccionada.url)
-        formData.append('pdf_cotizacion', blob, `${adjuntoReply.cotizacion.consecutivo}.pdf`)
+        formData.append('pdf_cotizacion', blob, nombreArchivoCotizacion(adjuntoReply.cotizacion))
         const imagenesUrls = (adjuntoReply.adjuntosImagenes || []).filter(estaSeleccionado).map((a) => ({ url: a.url || a, nombre: a.nombre || (a.url || a).split('/').pop() })).filter((a) => a.url)
         if (imagenesUrls.length > 0) formData.append('adjuntos_imagenes_urls', JSON.stringify(imagenesUrls))
         const fichasUrls = (adjuntoReply.adjuntosPdfs || []).filter(estaSeleccionado).map((a) => ({ url: a.url || a, nombre: a.nombre || (a.url || a).split('/').pop() })).filter((a) => a.url)

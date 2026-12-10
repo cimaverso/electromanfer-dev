@@ -13,6 +13,7 @@ import CotizacionTable from '../CotizacionTable'
 import CotizacionForm from '../CotizacionForm'
 import CotizacionResumen from '../CotizacionResumen'
 import './ModalCotizacionBuzon.css'
+import { etiquetaCotizacion, nombreArchivoCotizacion } from '../../../utils/cotizacionNombre'
 
 // ─── Helper: construye imagenesPorCodRef ──────────────────────────────────────
 async function cargarImagenesParaPdf(items = []) {
@@ -169,7 +170,7 @@ function ModalHistorial({ onSeleccionar, onClose }) {
             return (
               <div key={cot.id} className="mcb-historial__item" onClick={() => onSeleccionar(cot)}>
                 <div className="mcb-historial__item-row">
-                  <span className="mcb-historial__consecutivo">{cot.consecutivo}</span>
+                  <span className="mcb-historial__consecutivo">{etiquetaCotizacion(cot)}</span>
                   <span className={`mcb-badge ${cls}`}>{label}</span>
                   <span className="mcb-historial__fecha">{formatFecha(cot.created_at)}</span>
                 </div>
@@ -308,7 +309,7 @@ export default function ModalCotizacionBuzon({ hilo, onClose, onCotizacionGenera
 
       onCotizacionGenerada({
         blobUrl,
-        nombreArchivo: `${result.data.consecutivo}.pdf`,
+        nombreArchivo: nombreArchivoCotizacion(result.data),
         cotizacion: result.data,
         adjuntosImagenes,
         adjuntosPdfs,
