@@ -734,3 +734,8 @@
   accent-color: var(--color-primary);
   cursor: pointer;
 }
+
+.asistente-ia-page__alerta--aviso {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}

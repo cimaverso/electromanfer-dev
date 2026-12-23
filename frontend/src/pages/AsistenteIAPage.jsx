@@ -326,8 +326,9 @@ export default function AsistenteIAPage() {
     if (!archivo) return
     setGuardandoTraspaso(true)
     try {
-      setConfig(await subirImagenTraspaso(archivo))
-      showToast('Imagen guardada', 'success')
+      const data = await subirImagenTraspaso(archivo)
+      setConfig(data)
+      showToast(data.traspaso_activo ? 'Imagen guardada' : 'Imagen guardada. Falta activar «Pasar con un asesor» para que se envíe.', 'success')
     } catch (err) {
       showToast(err.response?.data?.detail || 'No se pudo subir la imagen', 'error')
     } finally {
@@ -609,6 +610,11 @@ export default function AsistenteIAPage() {
                   />
                 </label>
               </div>
+              {!config.traspaso_activo && (
+                <p className="asistente-ia-page__alerta asistente-ia-page__alerta--aviso">
+                  Está desactivado: el asistente no enviará este aviso hasta que lo actives (interruptor de arriba a la derecha).
+                </p>
+              )}
               <p className="asistente-ia-page__hint">
                 Cuando un cliente pida hablar con una persona, el asistente le envía este aviso y se apaga solo en
                 ese chat, para no gastar saldo. Se vuelve a prender desde el chat de WhatsApp. Útil, por ejemplo, en
@@ -815,10 +821,10 @@ export default function AsistenteIAPage() {
               {m.rol === 'traspaso' && (
                 <>
                   <strong>El asistente pasó el chat a un asesor</strong>
-                  {urlImagenTraspaso && <img src={urlImagenTraspaso} alt="Imagen del aviso" />}
+                  {urlImagenTraspaso && <img src={urlImagenTraspaso} alt="Imagen del aviso" onLoad={() => chatFinRef.current?.scrollIntoView({ block: 'nearest' })} />}
                 </>
               )}
-              <span>{m.texto}</span>
+              {m.texto && <span>{m.texto}</span>}
               {m.rol === 'traspaso' && <em>En WhatsApp real, el asistente se apagaría en este chat desde aquí.</em>}
               {m.costo != null && <small>{fmtUsd(m.costo)}</small>}
             </div>

@@ -380,7 +380,7 @@ def probar_bot(
     db.refresh(config)
     traspaso = bool(uso.get("traspaso"))
     return BotPruebaResponse(
-        respuesta=(config.traspaso_mensaje if traspaso else texto) or "(El asistente no generó respuesta)",
+        respuesta=(config.traspaso_mensaje or "") if traspaso else (texto or "(El asistente no generó respuesta)"),
         traspaso=traspaso,
         costo_usd=_costo_usd(MODELO_AGENTE, uso["input_tokens"], uso["output_tokens"]),
         saldo_usd=float(config.saldo_usd or 0),
