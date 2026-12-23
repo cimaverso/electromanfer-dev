@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.integrations.bot.config import bot_activo_ahora, obtener_config
 from app.integrations.bot.graph import MODELO_AGENTE, responder
+from app.integrations.bot.traspaso import ejecutar_traspaso
 from app.integrations.bot.uso import registrar_uso
 from app.core.config import settings
 from app.integrations.cimasuite import almacen_chat, chat_local
@@ -158,7 +159,9 @@ def procesar_mensaje_entrante(phone_number_id, conversation_id: int | None) -> N
         mensajes_lc.extend(_historial_a_mensajes(contexto["mensajes"]))
 
         try:
-            texto_respuesta, uso = responder(mensajes_lc, config.instrucciones_extra)
+            texto_respuesta, uso = responder(
+                mensajes_lc, config.instrucciones_extra, con_traspaso=config.traspaso_activo
+            )
         except Exception:
             logger.exception(
                 "Bot WA: error generando respuesta | conversation_id=%s", conversation_id
@@ -173,6 +176,10 @@ def procesar_mensaje_entrante(phone_number_id, conversation_id: int | None) -> N
             tokens_entrada=uso["input_tokens"],
             tokens_salida=uso["output_tokens"],
         )
+
+        if uso.get("traspaso"):
+            ejecutar_traspaso(db, conversation_id, str(phone_number_id), contexto["telefono"])
+            return
 
         if not texto_respuesta:
             return

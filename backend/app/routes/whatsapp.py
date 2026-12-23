@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
@@ -13,9 +14,14 @@ from app.integrations.bot.config import (
     cambiar_override_linea,
     modo_linea,
     obtener_config,
-    recargar_saldo,
+    saldo_agotado,
+    SALDO_MINIMO_USD,
 )
-from app.integrations.bot.uso import resumen_uso
+from langchain_core.messages import AIMessage, HumanMessage
+
+from app.integrations.bot.graph import MODELO_AGENTE, responder
+from app.integrations.bot.traspaso import MAX_BYTES_IMAGEN, borrar_imagen, guardar_imagen, leer_imagen
+from app.integrations.bot.uso import _costo_usd, registrar_uso, resumen_uso
 from app.integrations.cimasuite.schemas import (
     ConectarNumeroRequest,
     ConectarNumeroResponse,
@@ -32,7 +38,8 @@ from app.schemas.bot import (
     BotConfigResponse,
     BotConfigUpdate,
     BotLineaOverrideRequest,
-    BotRecargaRequest,
+    BotPruebaRequest,
+    BotPruebaResponse,
     BotUsoResponse,
 )
 from app.core.security import require_auth
@@ -54,6 +61,8 @@ LINEAS_WHATSAPP = [
     {"id": 7, "nombre": "Ferretería 2"},
     {"id": 8, "nombre": "Ferretería 1"},
 ]
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/whatsapp", tags=["WhatsApp"])
 
@@ -79,7 +88,13 @@ def _config_a_response(db: Session, config) -> BotConfigResponse:
         horario_activo=config.horario_activo,
         horario_reglas=config.horario_reglas,
         saldo_usd=float(config.saldo_usd or 0),
+        recargas_usd=float(config.recargas_usd or 0),
+        saldo_minimo_usd=SALDO_MINIMO_USD,
+        saldo_agotado=saldo_agotado(config),
         instrucciones_extra=config.instrucciones_extra or "",
+        traspaso_activo=config.traspaso_activo,
+        traspaso_mensaje=config.traspaso_mensaje or "",
+        traspaso_tiene_imagen=leer_imagen(config.traspaso_imagen) is not None,
         lineas=lineas,
     )
 
@@ -228,11 +243,10 @@ def estado_bot(db: Session = Depends(get_db), _: TokenData = Depends(require_aut
     """Si el bot de saludo/consultas fuera de horario está activo ahora mismo
     en AL MENOS UNA línea (el horario y el saldo son compartidos; el apagado
     manual es por línea, ver integrations/bot/config.py). `saldo_agotado`
-    avisa que el asistente está apagado por falta de saldo prepago."""
+    avisa que el asistente está apagado porque el saldo prepago bajó del mínimo."""
     config = obtener_config(db)
     activo = any(bot_activo_ahora(db, str(linea["id"])) for linea in LINEAS_WHATSAPP)
-    saldo_agotado = float(config.saldo_usd or 0) <= 0
-    return {"activo": activo, "saldo_agotado": saldo_agotado}
+    return {"activo": activo, "saldo_agotado": saldo_agotado(config)}
 
 
 @router.get("/bot/config", response_model=BotConfigResponse)
@@ -254,6 +268,8 @@ def actualizar_config_bot(
             horario_activo=body.horario_activo,
             horario_reglas=body.horario_reglas,
             instrucciones_extra=body.instrucciones_extra,
+            traspaso_activo=body.traspaso_activo,
+            traspaso_mensaje=body.traspaso_mensaje,
             actualizado_por_id=token.user_id,
         )
     except ValueError as error:
@@ -278,22 +294,97 @@ def cambiar_override_linea_bot(
     return _config_a_response(db, config)
 
 
-@router.post("/bot/saldo/recargar", response_model=BotConfigResponse)
-def recargar_saldo_bot(
-    body: BotRecargaRequest,
+@router.post("/bot/traspaso/imagen", response_model=BotConfigResponse)
+def subir_imagen_traspaso(
+    file: UploadFile = File(...),
     db: Session = Depends(get_db),
     token: TokenData = Depends(require_auth),
 ):
-    """Acredita saldo prepago al asistente (representa una plata que ya
-    recibieron por fuera, ej. una transferencia). No toca la cuenta de
-    Anthropic -- esto es un saldo interno que controla si el bot puede
-    seguir respondiendo, ver bot/config.py:bot_activo_ahora."""
+    """Imagen (PNG o JPG, hasta 5 MB) que el asistente envía junto con el aviso
+    cuando pasa un chat con un asesor."""
     _requerir_gerencia_o_admin(token)
+    contenido = file.file.read(MAX_BYTES_IMAGEN + 1)
     try:
-        config = recargar_saldo(db, body.monto, actualizado_por_id=token.user_id)
+        clave = guardar_imagen(contenido)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+    config = obtener_config(db)
+    config.traspaso_imagen = clave
+    config.actualizado_por_id = token.user_id
+    db.commit()
+    db.refresh(config)
     return _config_a_response(db, config)
+
+
+@router.delete("/bot/traspaso/imagen", response_model=BotConfigResponse)
+def quitar_imagen_traspaso(db: Session = Depends(get_db), token: TokenData = Depends(require_auth)):
+    _requerir_gerencia_o_admin(token)
+    borrar_imagen()
+    config = obtener_config(db)
+    config.traspaso_imagen = None
+    if config.traspaso_activo and not config.traspaso_mensaje:
+        config.traspaso_activo = False  # sin mensaje ni imagen no hay nada que enviar
+    db.commit()
+    db.refresh(config)
+    return _config_a_response(db, config)
+
+
+@router.get("/bot/traspaso/imagen")
+def ver_imagen_traspaso(db: Session = Depends(get_db), token: TokenData = Depends(require_auth)):
+    _requerir_gerencia_o_admin(token)
+    imagen = leer_imagen(obtener_config(db).traspaso_imagen)
+    if imagen is None:
+        raise HTTPException(status_code=404, detail="No hay imagen configurada")
+    contenido, mime, _ = imagen
+    return Response(content=contenido, media_type=mime)
+
+
+@router.post("/bot/probar", response_model=BotPruebaResponse)
+def probar_bot(
+    body: BotPruebaRequest,
+    db: Session = Depends(get_db),
+    token: TokenData = Depends(require_auth),
+):
+    """Chat de prueba del asistente desde la pantalla de Asistente de IA. Usa el
+    mismo agente e instrucciones que las conversaciones reales, pero no envía nada
+    por WhatsApp ni mira horario ni apagado por línea. Sí gasta saldo (se registra
+    en bot_uso_ia con phone_number_id='prueba'), así que se bloquea sin saldo."""
+    _requerir_gerencia_o_admin(token)
+    config = obtener_config(db)
+    if saldo_agotado(config):
+        raise HTTPException(
+            status_code=400,
+            detail=f"El saldo bajó de ${SALDO_MINIMO_USD:.2f}: el asistente está apagado hasta que se recargue.",
+        )
+    if body.mensajes[-1].rol != "cliente":
+        raise HTTPException(status_code=400, detail="El último mensaje debe ser del cliente")
+
+    historial = [
+        HumanMessage(content=m.texto) if m.rol == "cliente" else AIMessage(content=m.texto)
+        for m in body.mensajes
+    ]
+    try:
+        texto, uso = responder(historial, config.instrucciones_extra, con_traspaso=config.traspaso_activo)
+    except Exception:
+        logger.exception("Bot WA: error en el chat de prueba")
+        raise HTTPException(status_code=502, detail="El asistente no pudo responder. Intenta de nuevo.")
+
+    registrar_uso(
+        db,
+        conversation_id=0,
+        phone_number_id="prueba",
+        modelo=MODELO_AGENTE,
+        tokens_entrada=uso["input_tokens"],
+        tokens_salida=uso["output_tokens"],
+    )
+    db.refresh(config)
+    traspaso = bool(uso.get("traspaso"))
+    return BotPruebaResponse(
+        respuesta=(config.traspaso_mensaje if traspaso else texto) or "(El asistente no generó respuesta)",
+        traspaso=traspaso,
+        costo_usd=_costo_usd(MODELO_AGENTE, uso["input_tokens"], uso["output_tokens"]),
+        saldo_usd=float(config.saldo_usd or 0),
+    )
 
 
 @router.get("/bot/uso", response_model=BotUsoResponse)

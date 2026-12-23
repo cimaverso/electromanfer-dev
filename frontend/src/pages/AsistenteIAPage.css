@@ -205,11 +205,9 @@
 /* ── Saldo prepago ── */
 .asistente-ia-page__saldo-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin-bottom: var(--space-2);
 }
 
 .asistente-ia-page__saldo-valor {
@@ -218,19 +216,25 @@
   color: var(--color-text);
 }
 
-.asistente-ia-page__saldo-recarga {
-  display: flex;
-  gap: var(--space-2);
+.asistente-ia-page__saldo-detalle {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
-.asistente-ia-page__saldo-input {
-  width: 120px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-2);
-  color: var(--color-text);
+.asistente-ia-page__saldo-barra {
+  height: 10px;
+  background: var(--color-surface-3);
   border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--font-size-sm);
+  overflow: hidden;
+}
+
+.asistente-ia-page__saldo-barra-fill {
+  height: 100%;
+  background: var(--color-primary);
+}
+
+.asistente-ia-page__saldo-barra-fill.is-agotado {
+  background: var(--color-danger);
 }
 
 .asistente-ia-page__alerta {
@@ -243,109 +247,189 @@
   margin: 0;
 }
 
-/* ── Horario (horario de atención → tramos automáticos) ── */
-.asistente-ia-page__horario {
+/* ── Horario: reglas (siempre / entre fechas) ── */
+.asistente-ia-page__reglas {
   display: flex;
   flex-direction: column;
-  margin-top: var(--space-2);
+  gap: var(--space-4);
 }
 
-.asistente-ia-page__horario-dia {
+.asistente-ia-page__regla {
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.asistente-ia-page__regla-header {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--color-border);
+  justify-content: space-between;
 }
 
-.asistente-ia-page__horario-dia:last-child {
-  border-bottom: none;
+.asistente-ia-page__regla-titulo {
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text);
 }
 
-.asistente-ia-page__horario-dia-label {
-  width: 90px;
-  flex-shrink: 0;
-  font-size: var(--font-size-sm);
+.asistente-ia-page__regla-cuerpo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-5);
+}
+
+.asistente-ia-page__regla-label {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.asistente-ia-page__regla-label--sep {
+  margin-top: var(--space-4);
+}
+
+.asistente-ia-page__segmento {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.asistente-ia-page__segmento button {
+  border: none;
+  background: transparent;
   color: var(--color-text-soft);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
 }
 
-.asistente-ia-page__horario-horas {
+.asistente-ia-page__segmento button.is-active {
+  background: var(--color-primary);
+  color: var(--color-bg);
+}
+
+.asistente-ia-page__dias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.asistente-ia-page__dias button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.asistente-ia-page__dias button.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.asistente-ia-page__franjas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  align-items: flex-start;
+}
+
+.asistente-ia-page__fila-campos {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  flex: 1;
+  margin-top: var(--space-3);
+  color: var(--color-text-soft);
+  font-size: var(--font-size-sm);
 }
 
-.asistente-ia-page__horario-rango {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.asistente-ia-page__franjas .asistente-ia-page__fila-campos {
+  margin-top: 0;
 }
 
-.asistente-ia-page__horario-horas input[type="time"] {
+.asistente-ia-page__fila-campos input {
   border: 1px solid var(--color-border);
-  background: var(--color-surface-2);
+  background: var(--color-surface-3);
   color: var(--color-text);
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-sm);
-}
-
-.asistente-ia-page__horario-horas span {
-  color: var(--color-text-muted);
+  color-scheme: dark;
 }
 
 .asistente-ia-page__horario-rango-quitar {
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-soft);
+  border-radius: var(--radius-sm);
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+
+.asistente-ia-page__btn-link {
   border: none;
   background: transparent;
   color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
   cursor: pointer;
-  font-size: var(--font-size-md);
-  line-height: 1;
-  padding: 0 var(--space-1);
+  padding: var(--space-1) 0;
 }
 
-.asistente-ia-page__horario-rango-quitar:hover {
+.asistente-ia-page__btn-link:hover {
   color: var(--color-danger);
 }
 
-.asistente-ia-page__horario-rango-agregar {
-  width: 26px;
-  height: 26px;
-  border: 1px dashed var(--color-border-strong);
-  background: transparent;
-  color: var(--color-text-muted);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-  line-height: 1;
-  transition: var(--transition-fast);
-}
-
-.asistente-ia-page__horario-rango-agregar:hover {
+.asistente-ia-page__btn-link--primary {
   color: var(--color-primary);
-  border-color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
-.asistente-ia-page__horario-todo-el-dia-texto {
-  flex: 1;
+.asistente-ia-page__btn-link--primary:hover {
+  color: var(--color-primary-hover);
+}
+
+.asistente-ia-page__regla-resumen {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg);
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  color: var(--color-text-soft);
 }
 
-.asistente-ia-page__horario-cerrado {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  cursor: pointer;
-  flex-shrink: 0;
+.asistente-ia-page__regla-resumen strong {
+  color: var(--color-primary);
+  margin-right: var(--space-2);
 }
 
-.asistente-ia-page__horario-cerrado input {
-  accent-color: var(--color-primary);
+.asistente-ia-page__btn-agregar {
+  align-self: flex-start;
+  background: transparent;
+  color: var(--color-primary);
+  border: 1px dashed var(--color-primary);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
 
@@ -488,17 +572,165 @@
 }
 
 @media (max-width: 640px) {
-  .asistente-ia-page__horario-dia {
-    flex-wrap: wrap;
-  }
-
-  .asistente-ia-page__horario-horas,
-  .asistente-ia-page__horario-todo-el-dia-texto {
-    order: 3;
-    flex-basis: 100%;
-  }
-
   .asistente-ia-page__barra-fila {
     grid-template-columns: 44px 1fr 70px;
   }
+}
+
+/* ── Probar el asistente ── */
+.asistente-ia-page__prueba {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 160px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.asistente-ia-page__prueba-vacio {
+  margin: auto;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.asistente-ia-page__burbuja {
+  max-width: 75%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.asistente-ia-page__burbuja small {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.asistente-ia-page__burbuja--cliente {
+  align-self: flex-end;
+  background: var(--color-primary);
+  color: var(--color-bg);
+}
+
+.asistente-ia-page__burbuja--asistente {
+  align-self: flex-start;
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.asistente-ia-page__burbuja--error {
+  align-self: flex-start;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.asistente-ia-page__prueba-form {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.asistente-ia-page__prueba-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+/* ── Pestañas ── */
+.asistente-ia-page__tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+}
+
+.asistente-ia-page__tabs button {
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.asistente-ia-page__tabs button:hover {
+  color: var(--color-text);
+}
+
+.asistente-ia-page__tabs button.is-active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+/* ── Excepción: pasar con un asesor ── */
+.asistente-ia-page__traspaso-imagen {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.asistente-ia-page__traspaso-imagen img {
+  max-width: 180px;
+  max-height: 220px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  object-fit: contain;
+  background: var(--color-bg);
+}
+
+.asistente-ia-page__traspaso-imagen-acciones {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.asistente-ia-page__burbuja--traspaso {
+  align-self: flex-start;
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  border: 1px solid var(--color-warning);
+}
+
+.asistente-ia-page__burbuja--traspaso img {
+  max-width: 220px;
+  border-radius: var(--radius-sm);
+}
+
+.asistente-ia-page__burbuja--traspaso em {
+  font-size: var(--font-size-xs);
+  color: var(--color-warning);
+}
+
+.asistente-ia-page__toggle-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.asistente-ia-page__toggle-inline input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
 }

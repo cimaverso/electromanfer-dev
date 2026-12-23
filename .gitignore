@@ -16,3 +16,6 @@ frontend/dist/
 .DS_Store".env.save" 
 "docker-compose.dev.yml" 
 backend/app/gmail_token.json 
+
+# Archivos subidos en ejecucion (imagen del aviso de traspaso del asistente, adjuntos del chat)
+backend/app/whatsapp_archivos/

@@ -32,14 +32,19 @@ class BotConfig(Base):
 
     horario_activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    # {"0": [["00:00","06:00"], ...], ..., "6": [...]} -- claves = weekday() (0=lunes)
-    horario_reglas: Mapped[dict] = mapped_column(JSON, nullable=False)
+    # Lista de reglas (ver app/integrations/bot/schedule.py): "siempre" (días de
+    # la semana) o "fechas" (entre dos fechas), cada una todo el día o por franjas.
+    horario_reglas: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
     # Saldo prepago en USD (se descuenta con cada respuesta del bot, ver
-    # bot/uso.py). Si llega a $0 o menos, el bot se apaga automáticamente en
+    # bot/uso.py). Si baja de SALDO_MINIMO_USD (ver bot/config.py), el bot se apaga automáticamente en
     # todas las líneas sin importar horario ni override manual, hasta que se
     # recargue de nuevo (ver bot_activo_ahora).
     saldo_usd: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False, default=0)
+
+    # Total acreditado con las recargas (las hace el equipo de Cimaverso con
+    # scripts/recargar_saldo_bot.py). Sirve para mostrar cuánto se ha consumido.
+    recargas_usd: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False, default=0)
 
     # Texto libre que el negocio agrega al prompt fijo del asistente (tono,
     # promociones vigentes, aclaraciones). Las reglas de seguridad del
@@ -47,6 +52,14 @@ class BotConfig(Base):
     # un cliente que se haga pasar por admin, etc.) NO se pueden tocar
     # desde acá -- ver bot/graph.py:SYSTEM_PROMPT.
     instrucciones_extra: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    # Excepción "pasar con un asesor": si el cliente pide hablar con una persona,
+    # el asistente le envía este aviso (texto y, opcional, una imagen guardada
+    # en bot/traspaso.*, ver bot/traspaso.py) y se apaga en ese chat para no
+    # seguir gastando saldo.
+    traspaso_activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    traspaso_mensaje: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    traspaso_imagen: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now()

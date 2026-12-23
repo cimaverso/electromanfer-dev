@@ -4,14 +4,16 @@ el override manual con el horario automático para decidir si el bot debe
 responder ahora mismo. Ver schedule.py para la evaluación del horario y
 routes/whatsapp.py para los endpoints que exponen esto al frontend.
 """
-from datetime import datetime
+from datetime import date, datetime
 from sqlalchemy.orm import Session
 
 from app.integrations.bot.schedule import esta_en_horario
 from app.models.bot_config import BotConfig
 
-DIAS_SEMANA = [str(i) for i in range(7)]
+# El asistente se apaga cuando el saldo prepago baja de este monto (USD).
+SALDO_MINIMO_USD = 1.0
 MAX_LARGO_INSTRUCCIONES_EXTRA = 1500
+MAX_LARGO_TRASPASO_MENSAJE = 1000  # cabe como pie de foto de WhatsApp (1024)
 
 
 def _config_por_defecto() -> BotConfig:
@@ -20,9 +22,12 @@ def _config_por_defecto() -> BotConfig:
         lineas_apagadas=[],
         lineas_encendidas=[],
         horario_activo=True,
-        horario_reglas={},
+        horario_reglas=[],
+        recargas_usd=0,
         saldo_usd=0,
         instrucciones_extra="",
+        traspaso_activo=False,
+        traspaso_mensaje="",
     )
 
 
@@ -36,33 +41,68 @@ def obtener_config(db: Session) -> BotConfig:
     return config
 
 
-def validar_horario_reglas(reglas: dict) -> None:
-    if not isinstance(reglas, dict) or set(reglas.keys()) - set(DIAS_SEMANA):
-        raise ValueError("horario_reglas debe tener únicamente las claves '0' a '6'")
-    for dia, tramos in reglas.items():
-        if not isinstance(tramos, list):
-            raise ValueError(f"Los tramos del día {dia} deben ser una lista")
-        for tramo in tramos:
-            if len(tramo) != 2:
-                raise ValueError(f"Cada tramo del día {dia} debe tener [desde, hasta]")
-            desde, hasta = tramo
+MAX_REGLAS_HORARIO = 20
+
+
+def _validar_hora(valor, contexto: str) -> int:
+    try:
+        h, m = (int(x) for x in valor.split(":"))
+    except (ValueError, AttributeError):
+        raise ValueError(f"Hora inválida en {contexto}: {valor}")
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        raise ValueError(f"Hora fuera de rango en {contexto}: {valor}")
+    return h * 60 + m
+
+
+def validar_horario_reglas(reglas: list) -> None:
+    if not isinstance(reglas, list):
+        raise ValueError("horario_reglas debe ser una lista de reglas")
+    if len(reglas) > MAX_REGLAS_HORARIO:
+        raise ValueError(f"Máximo {MAX_REGLAS_HORARIO} reglas de horario")
+    for n, regla in enumerate(reglas, start=1):
+        ctx = f"la regla {n}"
+        if not isinstance(regla, dict):
+            raise ValueError(f"{ctx.capitalize()} no es válida")
+        tipo = regla.get("tipo")
+        if tipo == "siempre":
+            dias = regla.get("dias")
+            if not isinstance(dias, list) or not dias or any(
+                not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 6 for d in dias
+            ):
+                raise ValueError(f"Elige al menos un día de la semana en {ctx}")
+        elif tipo == "fechas":
             try:
-                h1, m1 = (int(x) for x in desde.split(":"))
-                h2, m2 = (int(x) for x in hasta.split(":"))
-            except (ValueError, AttributeError):
-                raise ValueError(f"Hora inválida en el día {dia}: {tramo}")
-            if not (0 <= h1 <= 24 and 0 <= m1 < 60 and 0 <= h2 <= 24 and 0 <= m2 < 60):
-                raise ValueError(f"Hora fuera de rango en el día {dia}: {tramo}")
-            if (h1, m1) > (h2, m2):
-                raise ValueError(f"El tramo del día {dia} no puede terminar antes de empezar: {tramo}")
+                desde = date.fromisoformat(regla.get("desde"))
+                hasta = date.fromisoformat(regla.get("hasta"))
+            except (TypeError, ValueError):
+                raise ValueError(f"Fechas inválidas en {ctx}")
+            if desde > hasta:
+                raise ValueError(f"La fecha final no puede ser anterior a la inicial en {ctx}")
+        else:
+            raise ValueError(f"Tipo de regla desconocido en {ctx}")
+
+        if not isinstance(regla.get("todo_el_dia"), bool):
+            raise ValueError(f"Falta indicar si {ctx} aplica todo el día")
+        if regla["todo_el_dia"]:
+            continue
+        franjas = regla.get("franjas")
+        if not isinstance(franjas, list) or not franjas:
+            raise ValueError(f"Agrega al menos una franja horaria en {ctx}")
+        for franja in franjas:
+            if not isinstance(franja, list) or len(franja) != 2:
+                raise ValueError(f"Cada franja de {ctx} debe tener [desde, hasta]")
+            if _validar_hora(franja[0], ctx) == _validar_hora(franja[1], ctx):
+                raise ValueError(f"La franja {franja[0]}-{franja[1]} de {ctx} no tiene duración")
 
 
 def actualizar_config(
     db: Session,
     *,
     horario_activo: bool | None = None,
-    horario_reglas: dict | None = None,
+    horario_reglas: list | None = None,
     instrucciones_extra: str | None = None,
+    traspaso_activo: bool | None = None,
+    traspaso_mensaje: str | None = None,
     actualizado_por_id: int | None = None,
 ) -> BotConfig:
     config = obtener_config(db)
@@ -77,6 +117,14 @@ def actualizar_config(
                 f"Las instrucciones adicionales no pueden superar los {MAX_LARGO_INSTRUCCIONES_EXTRA} caracteres"
             )
         config.instrucciones_extra = instrucciones_extra.strip()
+    if traspaso_mensaje is not None:
+        if len(traspaso_mensaje) > MAX_LARGO_TRASPASO_MENSAJE:
+            raise ValueError(f"El mensaje de traspaso no puede superar los {MAX_LARGO_TRASPASO_MENSAJE} caracteres")
+        config.traspaso_mensaje = traspaso_mensaje.strip()
+    if traspaso_activo is not None:
+        config.traspaso_activo = traspaso_activo
+    if config.traspaso_activo and not config.traspaso_mensaje and not config.traspaso_imagen:
+        raise ValueError("Para activar el traspaso escribe el mensaje o sube una imagen")
     if actualizado_por_id is not None:
         config.actualizado_por_id = actualizado_por_id
     db.commit()
@@ -124,6 +172,7 @@ def recargar_saldo(db: Session, monto: float, actualizado_por_id: int | None = N
         raise ValueError("El monto a recargar debe ser mayor a 0")
     config = obtener_config(db)
     config.saldo_usd = float(config.saldo_usd or 0) + monto
+    config.recargas_usd = float(config.recargas_usd or 0) + monto
     if actualizado_por_id is not None:
         config.actualizado_por_id = actualizado_por_id
     db.commit()
@@ -141,9 +190,13 @@ def descontar_saldo(db: Session, monto: float) -> None:
     config.saldo_usd = float(config.saldo_usd or 0) - monto
 
 
+def saldo_agotado(config: BotConfig) -> bool:
+    return float(config.saldo_usd or 0) < SALDO_MINIMO_USD
+
+
 def bot_activo_ahora(db: Session, linea_id: str | None = None, ahora: datetime | None = None) -> bool:
     config = obtener_config(db)
-    if float(config.saldo_usd or 0) <= 0:
+    if saldo_agotado(config):
         return False
     if linea_id is not None:
         modo = modo_linea(config, str(linea_id))

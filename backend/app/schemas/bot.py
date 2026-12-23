@@ -13,24 +13,44 @@ class BotLineaEstado(BaseModel):
 
 class BotConfigResponse(BaseModel):
     horario_activo: bool
-    horario_reglas: dict
+    horario_reglas: list
     saldo_usd: float
+    recargas_usd: float
+    saldo_minimo_usd: float
+    saldo_agotado: bool
     instrucciones_extra: str
+    traspaso_activo: bool
+    traspaso_mensaje: str
+    traspaso_tiene_imagen: bool
     lineas: list[BotLineaEstado]
 
 
 class BotConfigUpdate(BaseModel):
     horario_activo: Optional[bool] = None
-    horario_reglas: Optional[dict] = None
+    horario_reglas: Optional[list] = None
     instrucciones_extra: Optional[str] = Field(default=None, max_length=1500)
+    traspaso_activo: Optional[bool] = None
+    traspaso_mensaje: Optional[str] = Field(default=None, max_length=1000)
 
 
 class BotLineaOverrideRequest(BaseModel):
     modo: Literal["auto", "on", "off"]
 
 
-class BotRecargaRequest(BaseModel):
-    monto: float = Field(gt=0, le=10_000)
+class BotPruebaMensaje(BaseModel):
+    rol: Literal["cliente", "asistente"]
+    texto: str = Field(min_length=1, max_length=1000)
+
+
+class BotPruebaRequest(BaseModel):
+    mensajes: list[BotPruebaMensaje] = Field(min_length=1, max_length=30)
+
+
+class BotPruebaResponse(BaseModel):
+    respuesta: str
+    traspaso: bool = False
+    costo_usd: float
+    saldo_usd: float
 
 
 class BotChatFlagRequest(BaseModel):
