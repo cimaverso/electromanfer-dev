@@ -15,16 +15,17 @@ cualquier otro tema (descuentos, envíos, garantía...) el prompt le
 prohíbe inventar y lo manda a un asesor humano.
 """
 import logging
+from datetime import datetime, timedelta
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
-from app.integrations.bot.config import bot_activo_ahora, obtener_config
+from app.integrations.bot.config import bot_activo_ahora, mensaje_asesor, mensaje_cierre, obtener_config
 from app.integrations.bot.graph import MODELO_AGENTE, responder
-from app.integrations.bot.traspaso import ejecutar_traspaso
-from app.integrations.bot.uso import registrar_uso
+from app.integrations.bot.traspaso import apagar_chat, ejecutar_traspaso
+from app.integrations.bot.uso import contar_respuestas, registrar_uso
 from app.core.config import settings
 from app.integrations.cimasuite import almacen_chat, chat_local
 from app.integrations.cimasuite.client import WhatsappService
@@ -35,6 +36,12 @@ logger = logging.getLogger(__name__)
 
 LINEAS_CON_BOT = {"7", "8"}
 MENSAJES_DE_CONTEXTO = 30
+
+# Protección de saldo: si alguien juega con el asistente o lo satura, se apaga solo en ese chat.
+MAX_FUERA_DE_TEMA = 3            # mensajes fuera de tema (en la ventana) antes de apagarlo en el chat
+MAX_RESPUESTAS_POR_CHAT = 15     # respuestas de la IA por chat en la ventana
+VENTANA_PROTECCION = timedelta(hours=24)
+MAX_CARACTERES_MENSAJE = 600     # tope por mensaje que se envía al modelo (los demás se recortan)
 
 
 def _etiqueta(mensaje: dict) -> str:
@@ -120,11 +127,35 @@ def _historial_a_mensajes(mensajes: list[dict]) -> list[BaseMessage]:
         texto = _etiqueta(m)
         if not texto:
             continue
+        if len(texto) > MAX_CARACTERES_MENSAJE:
+            texto = texto[:MAX_CARACTERES_MENSAJE] + "…"
         if m.get("direction") == "inbound":
             convertidos.append(HumanMessage(content=texto))
         else:
             convertidos.append(AIMessage(content=texto))
     return convertidos
+
+
+def _enviar_texto(db: Session, conversation_id: int, phone_number_id: str, telefono: str, texto: str) -> None:
+    if settings.CHAT_LEER_LOCAL:
+        # Sale por la línea de la conversación y queda guardado como del bot,
+        # para que el siguiente mensaje lo vea en el historial.
+        respuesta = WhatsappService.enviar_texto(telefono, texto, None, int(phone_number_id))
+        almacen_chat.guardar_envio(db, conversation_id, respuesta, None, por_bot=True)
+    else:
+        WhatsappService.enviar_texto(telefono, texto, conversation_id)
+
+
+def _despedir_y_apagar(
+    db: Session, conversation_id: int, phone_number_id: str, telefono: str, texto: str, motivo: str
+) -> None:
+    """Despide al cliente una sola vez y apaga el asistente en este chat (no gasta más saldo)."""
+    apagar_chat(db, conversation_id)
+    try:
+        _enviar_texto(db, conversation_id, phone_number_id, telefono, texto)
+    except Exception:
+        logger.exception("Bot WA: no se pudo enviar el cierre | conversation_id=%s", conversation_id)
+    logger.warning("Bot WA: asistente apagado en el chat (%s) | conversation_id=%s", motivo, conversation_id)
 
 
 def procesar_mensaje_entrante(phone_number_id, conversation_id: int | None) -> None:
@@ -150,6 +181,24 @@ def procesar_mensaje_entrante(phone_number_id, conversation_id: int | None) -> N
         if contexto is None:
             return
 
+        if not config.ia_activa:
+            # Solo aviso: se envía y el asistente se apaga en este chat.
+            if config.aviso_activo:
+                ejecutar_traspaso(db, conversation_id, str(phone_number_id), contexto["telefono"])
+                logger.info("Bot WA: aviso enviado y asistente apagado en el chat | conversation_id=%s", conversation_id)
+            return
+
+        if config.aviso_activo and not any(m.get("direction") != "inbound" for m in contexto["mensajes"]):
+            # Primer contacto (nadie le ha escrito aún): aviso primero y después responde el agente.
+            ejecutar_traspaso(db, conversation_id, str(phone_number_id), contexto["telefono"], apagar_chat=False)
+
+        desde = datetime.now() - VENTANA_PROTECCION
+        if contar_respuestas(db, conversation_id, desde) >= MAX_RESPUESTAS_POR_CHAT:
+            _despedir_y_apagar(
+                db, conversation_id, str(phone_number_id), contexto["telefono"], mensaje_cierre(config), "tope de respuestas"
+            )
+            return
+
         cliente = _buscar_cliente_por_telefono(db, contexto["telefono"])
 
         mensajes_lc: list[BaseMessage] = []
@@ -160,7 +209,7 @@ def procesar_mensaje_entrante(phone_number_id, conversation_id: int | None) -> N
 
         try:
             texto_respuesta, uso = responder(
-                mensajes_lc, config.instrucciones_extra, con_traspaso=config.traspaso_activo
+                mensajes_lc, config.instrucciones_extra, config.horario_atencion or ""
             )
         except Exception:
             logger.exception(
@@ -175,24 +224,26 @@ def procesar_mensaje_entrante(phone_number_id, conversation_id: int | None) -> N
             modelo=MODELO_AGENTE,
             tokens_entrada=uso["input_tokens"],
             tokens_salida=uso["output_tokens"],
+            fuera_de_tema=bool(uso.get("fuera_de_tema")),
         )
 
+        if uso.get("fuera_de_tema") and contar_respuestas(db, conversation_id, desde, solo_fuera_de_tema=True) >= MAX_FUERA_DE_TEMA:
+            _despedir_y_apagar(
+                db, conversation_id, str(phone_number_id), contexto["telefono"], mensaje_cierre(config), "fuera de tema"
+            )
+            return
+
         if uso.get("traspaso"):
-            ejecutar_traspaso(db, conversation_id, str(phone_number_id), contexto["telefono"])
+            # Pidió una persona: mensaje corto propio (no la bienvenida) y el asistente se apaga en el chat.
+            _despedir_y_apagar(
+                db, conversation_id, str(phone_number_id), contexto["telefono"], mensaje_asesor(config), "pidió asesor"
+            )
             return
 
         if not texto_respuesta:
             return
 
-        if settings.CHAT_LEER_LOCAL:
-            # Sale por la línea de la conversación y la respuesta queda guardada como del bot,
-            # para que el siguiente mensaje la vea en el historial.
-            respuesta = WhatsappService.enviar_texto(
-                contexto["telefono"], texto_respuesta, None, int(phone_number_id)
-            )
-            almacen_chat.guardar_envio(db, conversation_id, respuesta, None, por_bot=True)
-        else:
-            WhatsappService.enviar_texto(contexto["telefono"], texto_respuesta, conversation_id)
+        _enviar_texto(db, conversation_id, str(phone_number_id), contexto["telefono"], texto_respuesta)
         logger.info("Bot WA: respuesta enviada | conversation_id=%s", conversation_id)
     finally:
         db.close()

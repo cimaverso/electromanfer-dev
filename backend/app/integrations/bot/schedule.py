@@ -50,6 +50,49 @@ def _regla_aplica(regla: dict, ahora: datetime) -> bool:
     return False
 
 
+HORARIO_GENERAL_POR_DEFECTO = {"noche_desde": "18:00", "noche_hasta": "06:00", "domingo_todo_dia": True}
+
+
+def reglas_generales(general: dict | None) -> list[dict]:
+    """Reglas semanales del horario general: de lunes a sábado desde `noche_desde` hasta la
+    mañana siguiente (`noche_hasta`) y, si `domingo_todo_dia`, el domingo completo y hasta
+    `noche_hasta` del lunes. Sin domingo completo, la franja nocturna vale los siete días."""
+    g = {**HORARIO_GENERAL_POR_DEFECTO, **(general or {})}
+    desde, hasta = g["noche_desde"], g["noche_hasta"]
+    if not g["domingo_todo_dia"]:
+        return [{"tipo": "siempre", "dias": [0, 1, 2, 3, 4, 5, 6], "todo_el_dia": False, "franjas": [[desde, hasta]]}]
+    reglas = [
+        {"tipo": "siempre", "dias": [0, 1, 2, 3, 4, 5], "todo_el_dia": False, "franjas": [[desde, hasta]]},
+        {"tipo": "siempre", "dias": [6], "todo_el_dia": True, "franjas": []},
+    ]
+    if minutos(desde) > minutos(hasta):  # la noche cruza la medianoche: el domingo sigue hasta el lunes temprano
+        reglas.append({"tipo": "siempre", "dias": [0], "todo_el_dia": False, "franjas": [["00:00", hasta]]})
+    return reglas
+
+
+def regla_especial(especial: dict) -> dict:
+    return {
+        "tipo": "fechas", "desde": especial["desde"], "hasta": especial["hasta"],
+        "todo_el_dia": especial["todo_el_dia"], "franjas": especial.get("franjas") or [],
+    }
+
+
+def esta_en_horario_config(general: dict | None, especial: dict | None, ahora: datetime | None = None) -> bool:
+    """Horario general + (opcional) un horario especial por fechas. Mientras hoy esté entre las
+    fechas del especial, SOLO manda el especial; fuera de esas fechas manda el general."""
+    if ahora is None:
+        ahora = datetime.now(ZONA_HORARIA)
+    elif ahora.tzinfo is None:
+        ahora = ahora.replace(tzinfo=ZONA_HORARIA)
+    else:
+        ahora = ahora.astimezone(ZONA_HORARIA)
+    if especial:
+        regla = regla_especial(especial)
+        if _dia_cumple(regla, ahora.date()):
+            return _regla_aplica(regla, ahora)
+    return esta_en_horario(reglas_generales(general), ahora)
+
+
 def esta_en_horario(reglas: list, ahora: datetime | None = None) -> bool:
     if ahora is None:
         ahora = datetime.now(ZONA_HORARIA)

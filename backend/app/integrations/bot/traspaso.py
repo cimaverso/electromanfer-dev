@@ -70,12 +70,15 @@ def leer_imagen(clave: str | None) -> tuple[bytes, str, str] | None:
     return (contenido, tipo[0], ruta.name) if tipo else None
 
 
-def ejecutar_traspaso(db: Session, conversation_id: int, phone_number_id: str, telefono: str) -> None:
-    """Envía el aviso al cliente por su línea y apaga el asistente en este chat.
-    El chat se apaga aunque el envío falle: si el cliente ya pidió una persona, el
-    asistente no debe seguir contestándole."""
+def ejecutar_traspaso(
+    db: Session, conversation_id: int, phone_number_id: str, telefono: str, apagar_chat: bool = True
+) -> None:
+    """Envía el aviso al cliente por su línea y, por defecto, apaga el asistente en
+    este chat. El chat se apaga aunque el envío falle: si el cliente ya pidió una
+    persona, el asistente no debe seguir contestándole. Con `apagar_chat=False` solo
+    se envía el aviso (el asistente sigue respondiendo)."""
     config = obtener_config(db)
-    if db.get(BotChatDesactivado, conversation_id) is None:
+    if apagar_chat and db.get(BotChatDesactivado, conversation_id) is None:
         db.add(BotChatDesactivado(conversation_id=conversation_id))
         db.commit()
 
@@ -102,3 +105,9 @@ def ejecutar_traspaso(db: Session, conversation_id: int, phone_number_id: str, t
             almacen_chat.guardar_envio(db, conversation_id, respuesta, None, por_bot=True, archivo=adjunto)
     except Exception:
         logger.exception("Bot WA: no se pudo enviar el aviso de traspaso | conversation_id=%s", conversation_id)
+
+
+def apagar_chat(db: Session, conversation_id: int) -> None:
+    if db.get(BotChatDesactivado, conversation_id) is None:
+        db.add(BotChatDesactivado(conversation_id=conversation_id))
+        db.commit()

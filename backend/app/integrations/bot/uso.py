@@ -37,6 +37,7 @@ def registrar_uso(
     modelo: str,
     tokens_entrada: int,
     tokens_salida: int,
+    fuera_de_tema: bool = False,
 ) -> None:
     if tokens_entrada <= 0 and tokens_salida <= 0:
         return
@@ -48,6 +49,7 @@ def registrar_uso(
         tokens_entrada=tokens_entrada,
         tokens_salida=tokens_salida,
         costo_usd=costo,
+        fuera_de_tema=fuera_de_tema,
     )
     db.add(registro)
     descontar_saldo(db, costo)
@@ -89,3 +91,12 @@ def resumen_uso(db: Session, desde: date, hasta: date) -> dict:
         "total_usd": round(sum(f["costo_usd"] for f in por_dia), 6),
         "por_dia": por_dia,
     }
+
+
+def contar_respuestas(db: Session, conversation_id: int, desde: datetime, solo_fuera_de_tema: bool = False) -> int:
+    consulta = db.query(func.count(BotUsoIA.id)).filter(
+        BotUsoIA.conversation_id == conversation_id, BotUsoIA.created_at >= desde
+    )
+    if solo_fuera_de_tema:
+        consulta = consulta.filter(BotUsoIA.fuera_de_tema.is_(True))
+    return int(consulta.scalar() or 0)

@@ -12,6 +12,8 @@ from app.integrations.bot.config import (
     actualizar_config,
     bot_activo_ahora,
     cambiar_override_linea,
+    mensaje_asesor,
+    mensaje_cierre,
     modo_linea,
     obtener_config,
     saldo_agotado,
@@ -46,6 +48,7 @@ from app.core.security import require_auth
 from app.core.db import get_db
 from app.models.asesor_lineas import AsesorLinea
 from app.models.bot_chat_desactivado import BotChatDesactivado
+from app.models.bot_uso_ia import BotUsoIA
 from app.enums import RoleEnum
 
 # Líneas de WhatsApp disponibles para el selector de GERENCIA/ADMINISTRADOR
@@ -85,16 +88,21 @@ def _config_a_response(db: Session, config) -> BotConfigResponse:
         for linea in LINEAS_WHATSAPP
     ]
     return BotConfigResponse(
-        horario_activo=config.horario_activo,
-        horario_reglas=config.horario_reglas,
+        cuando=config.cuando,
+        horario_general=config.horario_general,
+        horario_especial=config.horario_especial,
         saldo_usd=float(config.saldo_usd or 0),
         recargas_usd=float(config.recargas_usd or 0),
         saldo_minimo_usd=SALDO_MINIMO_USD,
         saldo_agotado=saldo_agotado(config),
         instrucciones_extra=config.instrucciones_extra or "",
-        traspaso_activo=config.traspaso_activo,
         traspaso_mensaje=config.traspaso_mensaje or "",
         traspaso_tiene_imagen=leer_imagen(config.traspaso_imagen) is not None,
+        aviso_activo=config.aviso_activo,
+        ia_activa=config.ia_activa,
+        mensaje_asesor=mensaje_asesor(config),
+        mensaje_cierre=mensaje_cierre(config),
+        horario_atencion=config.horario_atencion or "",
         lineas=lineas,
     )
 
@@ -265,11 +273,17 @@ def actualizar_config_bot(
     try:
         config = actualizar_config(
             db,
-            horario_activo=body.horario_activo,
-            horario_reglas=body.horario_reglas,
+            cuando=body.cuando,
+            horario_general=body.horario_general,
+            horario_especial=body.horario_especial,
+            quitar_horario_especial=body.quitar_horario_especial,
             instrucciones_extra=body.instrucciones_extra,
-            traspaso_activo=body.traspaso_activo,
             traspaso_mensaje=body.traspaso_mensaje,
+            aviso_activo=body.aviso_activo,
+            ia_activa=body.ia_activa,
+            mensaje_asesor=body.mensaje_asesor,
+            mensaje_cierre=body.mensaje_cierre,
+            horario_atencion=body.horario_atencion,
             actualizado_por_id=token.user_id,
         )
     except ValueError as error:
@@ -322,8 +336,8 @@ def quitar_imagen_traspaso(db: Session = Depends(get_db), token: TokenData = Dep
     borrar_imagen()
     config = obtener_config(db)
     config.traspaso_imagen = None
-    if config.traspaso_activo and not config.traspaso_mensaje:
-        config.traspaso_activo = False  # sin mensaje ni imagen no hay nada que enviar
+    if config.aviso_activo and not config.traspaso_mensaje:
+        config.aviso_activo = False  # sin mensaje ni imagen no hay nada que enviar
     db.commit()
     db.refresh(config)
     return _config_a_response(db, config)
@@ -364,7 +378,7 @@ def probar_bot(
         for m in body.mensajes
     ]
     try:
-        texto, uso = responder(historial, config.instrucciones_extra, con_traspaso=config.traspaso_activo)
+        texto, uso = responder(historial, config.instrucciones_extra, config.horario_atencion or "")
     except Exception:
         logger.exception("Bot WA: error en el chat de prueba")
         raise HTTPException(status_code=502, detail="El asistente no pudo responder. Intenta de nuevo.")
@@ -380,7 +394,7 @@ def probar_bot(
     db.refresh(config)
     traspaso = bool(uso.get("traspaso"))
     return BotPruebaResponse(
-        respuesta=(config.traspaso_mensaje or "") if traspaso else (texto or "(El asistente no generó respuesta)"),
+        respuesta=mensaje_asesor(config) if traspaso else (texto or "(El asistente no generó respuesta)"),
         traspaso=traspaso,
         costo_usd=_costo_usd(MODELO_AGENTE, uso["input_tokens"], uso["output_tokens"]),
         saldo_usd=float(config.saldo_usd or 0),
@@ -414,6 +428,8 @@ def actualizar_bot_chat(
         db.commit()
     elif not body.desactivado and fila is not None:
         db.delete(fila)
+        # Al reactivarlo a mano el conteo de «fuera de tema» empieza de cero.
+        db.query(BotUsoIA).filter(BotUsoIA.conversation_id == conversation_id).update({"fuera_de_tema": False})
         db.commit()
     return {"conversation_id": conversation_id, "bot_desactivado": body.desactivado}
 

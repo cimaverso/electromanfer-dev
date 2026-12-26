@@ -64,3 +64,49 @@ def test_validacion_acepta_reglas_buenas():
 def test_validacion_rechaza_reglas_malas(regla):
     with pytest.raises(ValueError):
         validar_horario_reglas([regla])
+
+
+# ── Horario general + un solo horario especial (ver schedule.esta_en_horario_config) ──
+from app.integrations.bot.schedule import HORARIO_GENERAL_POR_DEFECTO, esta_en_horario_config
+
+ESPECIAL = {"desde": "2026-12-23", "hasta": "2027-01-11", "todo_el_dia": True, "franjas": []}
+
+
+def test_general_noche_lunes_a_sabado_y_domingo_hasta_el_lunes_temprano():
+    g = HORARIO_GENERAL_POR_DEFECTO
+    assert not esta_en_horario_config(g, None, en(2026, 12, 21, 12))      # lunes mediodía
+    assert esta_en_horario_config(g, None, en(2026, 12, 21, 18))          # lunes 18:00
+    assert esta_en_horario_config(g, None, en(2026, 12, 22, 5, 59))       # martes madrugada
+    assert not esta_en_horario_config(g, None, en(2026, 12, 22, 7))
+    assert esta_en_horario_config(g, None, en(2026, 12, 26, 20))          # sábado noche
+    assert esta_en_horario_config(g, None, en(2026, 12, 27, 3))           # domingo madrugada (del sábado)
+    assert esta_en_horario_config(g, None, en(2026, 12, 27, 12))          # domingo todo el día
+    assert esta_en_horario_config(g, None, en(2026, 12, 28, 5, 59))       # lunes madrugada: sigue el domingo
+    assert not esta_en_horario_config(g, None, en(2026, 12, 28, 6, 30))   # lunes 6:30 ya no
+
+
+def test_especial_manda_sobre_el_general_y_al_terminar_vuelve_el_general():
+    g = HORARIO_GENERAL_POR_DEFECTO
+    assert esta_en_horario_config(g, ESPECIAL, en(2026, 12, 24, 12))      # jueves mediodía: el especial manda
+    assert esta_en_horario_config(g, ESPECIAL, en(2027, 1, 11, 12))       # último día, inclusive
+    assert not esta_en_horario_config(g, ESPECIAL, en(2027, 1, 12, 12))   # al día siguiente vuelve el general (mediodía)
+    assert esta_en_horario_config(g, ESPECIAL, en(2027, 1, 12, 5))        # madrugada: aún viene de la noche del 11
+    assert esta_en_horario_config(g, ESPECIAL, en(2027, 1, 12, 20))       # noche normal
+
+
+def test_especial_con_franjas_anula_el_general_esos_dias():
+    especial = {"desde": "2026-12-22", "hasta": "2026-12-22", "todo_el_dia": False, "franjas": [["12:00", "14:00"]]}
+    g = HORARIO_GENERAL_POR_DEFECTO
+    assert esta_en_horario_config(g, especial, en(2026, 12, 22, 13))
+    assert not esta_en_horario_config(g, especial, en(2026, 12, 22, 20))  # el general no cuenta ese día
+
+
+def test_validar_general_y_especial():
+    from app.integrations.bot.config import validar_horario_especial, validar_horario_general
+    validar_horario_general(HORARIO_GENERAL_POR_DEFECTO)
+    with pytest.raises(ValueError):
+        validar_horario_general({"noche_desde": "18:00", "noche_hasta": "18:00", "domingo_todo_dia": True})
+    with pytest.raises(ValueError):
+        validar_horario_general({"noche_desde": "25:00", "noche_hasta": "06:00", "domingo_todo_dia": True})
+    with pytest.raises(ValueError):
+        validar_horario_especial({"desde": "2020-01-01", "hasta": "2020-01-05", "todo_el_dia": True, "franjas": []})

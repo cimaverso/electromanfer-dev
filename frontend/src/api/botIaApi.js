@@ -7,16 +7,20 @@ import axiosClient from './axiosClient'
 // usar GERENCIA/ADMINISTRADOR -- el backend devuelve 403 a un VENDEDOR.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// → { horario_activo, horario_reglas (lista de reglas), saldo_usd, recargas_usd,
+// → { cuando: 'siempre'|'horario'|'apagado', horario_general {noche_desde, noche_hasta, domingo_todo_dia},
+//     horario_especial (null o {desde, hasta, todo_el_dia, franjas}: uno solo, se elimina al vencer), saldo_usd, recargas_usd,
 //     saldo_minimo_usd, saldo_agotado, instrucciones_extra,
-//     traspaso_activo, traspaso_mensaje, traspaso_tiene_imagen,
+//     aviso_activo, ia_activa (modos: solo agente / bienvenida + agente / solo bienvenida),
+//     traspaso_mensaje + traspaso_tiene_imagen (= mensaje de bienvenida),
+//     mensaje_asesor, mensaje_cierre, horario_atencion,
 //     lineas: [{ id, nombre, modo: 'auto'|'on'|'off', activo_ahora }] }
 export async function obtenerConfigBot() {
   const { data } = await axiosClient.get('/whatsapp/bot/config')
   return data
 }
 
-// cambios: { horario_activo?, horario_reglas?, instrucciones_extra?, traspaso_activo?, traspaso_mensaje? } (parcial)
+// cambios: { cuando?, horario_general?, horario_especial?, quitar_horario_especial?, instrucciones_extra?, aviso_activo?, ia_activa?, traspaso_mensaje?,
+//            mensaje_asesor?, mensaje_cierre?, horario_atencion? } (parcial)
 export async function actualizarConfigBot(cambios) {
   const { data } = await axiosClient.put('/whatsapp/bot/config', cambios)
   return data
@@ -31,7 +35,7 @@ export async function cambiarOverrideLineaBot(lineaId, modo) {
   return data
 }
 
-// Excepción "pasar con un asesor": imagen (PNG/JPG, hasta 5 MB) que se envía con el aviso.
+// Mensaje de bienvenida: imagen (PNG/JPG, hasta 5 MB) que se envía con el aviso.
 export async function subirImagenTraspaso(archivo) {
   const body = new FormData()
   body.append('file', archivo)

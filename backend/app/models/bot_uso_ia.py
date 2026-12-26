@@ -7,7 +7,7 @@ cambio futuro de tarifa no altere el histórico.
 """
 from datetime import datetime
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy import Integer, String, Numeric, DateTime, func
+from sqlalchemy import Integer, String, Numeric, DateTime, Boolean, func
 from app.core.db import Base
 
 
@@ -23,6 +23,10 @@ class BotUsoIA(Base):
     tokens_entrada: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tokens_salida: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     costo_usd: Mapped[float] = mapped_column(Numeric(10, 6), nullable=False, default=0)
+
+    # La respuesta fue a un mensaje fuera de tema (charla ajena a la ferretería, insultos,
+    # pruebas para romper el asistente). Al llegar al tope por chat el asistente se apaga ahí.
+    fuera_de_tema: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now()

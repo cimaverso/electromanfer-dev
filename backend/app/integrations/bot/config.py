@@ -7,13 +7,29 @@ routes/whatsapp.py para los endpoints que exponen esto al frontend.
 from datetime import date, datetime
 from sqlalchemy.orm import Session
 
-from app.integrations.bot.schedule import esta_en_horario
+from app.integrations.bot.schedule import HORARIO_GENERAL_POR_DEFECTO, ZONA_HORARIA, esta_en_horario_config
 from app.models.bot_config import BotConfig
 
 # El asistente se apaga cuando el saldo prepago baja de este monto (USD).
 SALDO_MINIMO_USD = 1.0
 MAX_LARGO_INSTRUCCIONES_EXTRA = 1500
 MAX_LARGO_TRASPASO_MENSAJE = 1000  # cabe como pie de foto de WhatsApp (1024)
+MAX_LARGO_MENSAJE_CORTO = 500
+MAX_LARGO_HORARIO_ATENCION = 500
+CUANDO_VALIDOS = ("siempre", "horario", "apagado")
+MENSAJE_ASESOR_POR_DEFECTO = "Listo, un asesor te escribe en horario de atención."
+MENSAJE_CIERRE_POR_DEFECTO = (
+    "Por este medio te ayudo con productos, precios y disponibilidad. "
+    "Para cualquier otra consulta, un asesor te escribe en horario de atención."
+)
+
+
+def mensaje_asesor(config: BotConfig) -> str:
+    return (config.mensaje_asesor or "").strip() or MENSAJE_ASESOR_POR_DEFECTO
+
+
+def mensaje_cierre(config: BotConfig) -> str:
+    return (config.mensaje_cierre or "").strip() or MENSAJE_CIERRE_POR_DEFECTO
 
 
 def _config_por_defecto() -> BotConfig:
@@ -21,13 +37,18 @@ def _config_por_defecto() -> BotConfig:
         id=1,
         lineas_apagadas=[],
         lineas_encendidas=[],
-        horario_activo=True,
-        horario_reglas=[],
+        cuando="horario",
+        horario_general=dict(HORARIO_GENERAL_POR_DEFECTO),
+        horario_especial=None,
         recargas_usd=0,
         saldo_usd=0,
         instrucciones_extra="",
-        traspaso_activo=False,
         traspaso_mensaje="",
+        aviso_activo=True,
+        ia_activa=False,
+        mensaje_asesor=MENSAJE_ASESOR_POR_DEFECTO,
+        mensaje_cierre=MENSAJE_CIERRE_POR_DEFECTO,
+        horario_atencion="",
     )
 
 
@@ -36,6 +57,12 @@ def obtener_config(db: Session) -> BotConfig:
     if config is None:
         config = _config_por_defecto()
         db.add(config)
+        db.commit()
+        db.refresh(config)
+    # El horario especial vencido se elimina solo y vuelve a mandar el general.
+    especial = config.horario_especial
+    if especial and especial.get("hasta", "") < datetime.now(ZONA_HORARIA).date().isoformat():
+        config.horario_especial = None
         db.commit()
         db.refresh(config)
     return config
@@ -95,22 +122,67 @@ def validar_horario_reglas(reglas: list) -> None:
                 raise ValueError(f"La franja {franja[0]}-{franja[1]} de {ctx} no tiene duración")
 
 
+def validar_horario_general(general: dict) -> None:
+    if not isinstance(general, dict):
+        raise ValueError("El horario general no es válido")
+    desde = _validar_hora(general.get("noche_desde"), "el horario general")
+    hasta = _validar_hora(general.get("noche_hasta"), "el horario general")
+    if desde == hasta:
+        raise ValueError("La hora de inicio y la de fin del horario general no pueden ser iguales")
+    if not isinstance(general.get("domingo_todo_dia"), bool):
+        raise ValueError("Falta indicar si el domingo responde todo el día")
+
+
+def validar_horario_especial(especial: dict) -> None:
+    if not isinstance(especial, dict):
+        raise ValueError("El horario especial no es válido")
+    regla = {
+        "tipo": "fechas", "desde": especial.get("desde"), "hasta": especial.get("hasta"),
+        "todo_el_dia": especial.get("todo_el_dia"), "franjas": especial.get("franjas") or [],
+    }
+    validar_horario_reglas([regla])
+    if date.fromisoformat(especial["hasta"]) < datetime.now(ZONA_HORARIA).date():
+        raise ValueError("La fecha final del horario especial ya pasó")
+
+
 def actualizar_config(
     db: Session,
     *,
-    horario_activo: bool | None = None,
-    horario_reglas: list | None = None,
+    cuando: str | None = None,
+    horario_general: dict | None = None,
+    horario_especial: dict | None = None,
+    quitar_horario_especial: bool | None = None,
     instrucciones_extra: str | None = None,
-    traspaso_activo: bool | None = None,
     traspaso_mensaje: str | None = None,
+    aviso_activo: bool | None = None,
+    ia_activa: bool | None = None,
+    mensaje_asesor: str | None = None,
+    mensaje_cierre: str | None = None,
+    horario_atencion: str | None = None,
     actualizado_por_id: int | None = None,
 ) -> BotConfig:
     config = obtener_config(db)
-    if horario_activo is not None:
-        config.horario_activo = horario_activo
-    if horario_reglas is not None:
-        validar_horario_reglas(horario_reglas)
-        config.horario_reglas = horario_reglas
+    if cuando is not None:
+        if cuando not in CUANDO_VALIDOS:
+            raise ValueError("cuando debe ser 'siempre', 'horario' o 'apagado'")
+        config.cuando = cuando
+    if horario_general is not None:
+        validar_horario_general(horario_general)
+        config.horario_general = {
+            "noche_desde": horario_general["noche_desde"],
+            "noche_hasta": horario_general["noche_hasta"],
+            "domingo_todo_dia": horario_general["domingo_todo_dia"],
+        }
+    if horario_especial is not None:
+        validar_horario_especial(horario_especial)
+        config.horario_especial = {
+            "desde": horario_especial["desde"],
+            "hasta": horario_especial["hasta"],
+            "todo_el_dia": horario_especial["todo_el_dia"],
+            "franjas": [] if horario_especial["todo_el_dia"] else horario_especial["franjas"],
+        }
+    if quitar_horario_especial:
+        config.horario_especial = None
     if instrucciones_extra is not None:
         if len(instrucciones_extra) > MAX_LARGO_INSTRUCCIONES_EXTRA:
             raise ValueError(
@@ -121,10 +193,22 @@ def actualizar_config(
         if len(traspaso_mensaje) > MAX_LARGO_TRASPASO_MENSAJE:
             raise ValueError(f"El mensaje de traspaso no puede superar los {MAX_LARGO_TRASPASO_MENSAJE} caracteres")
         config.traspaso_mensaje = traspaso_mensaje.strip()
-    if traspaso_activo is not None:
-        config.traspaso_activo = traspaso_activo
-    if config.traspaso_activo and not config.traspaso_mensaje and not config.traspaso_imagen:
-        raise ValueError("Para activar el traspaso escribe el mensaje o sube una imagen")
+    for nombre, valor, tope in (
+        ("mensaje_asesor", mensaje_asesor, MAX_LARGO_MENSAJE_CORTO),
+        ("mensaje_cierre", mensaje_cierre, MAX_LARGO_MENSAJE_CORTO),
+        ("horario_atencion", horario_atencion, MAX_LARGO_HORARIO_ATENCION),
+    ):
+        if valor is None:
+            continue
+        if len(valor) > tope:
+            raise ValueError(f"El texto no puede superar los {tope} caracteres")
+        setattr(config, nombre, valor.strip())
+    if aviso_activo is not None:
+        config.aviso_activo = aviso_activo
+    if ia_activa is not None:
+        config.ia_activa = ia_activa
+    if config.aviso_activo and not config.traspaso_mensaje and not config.traspaso_imagen:
+        raise ValueError("Para activar el aviso escribe el mensaje o sube una imagen en «Mensaje de bienvenida»")
     if actualizado_por_id is not None:
         config.actualizado_por_id = actualizado_por_id
     db.commit()
@@ -204,6 +288,8 @@ def bot_activo_ahora(db: Session, linea_id: str | None = None, ahora: datetime |
             return False
         if modo == "on":
             return True
-    if not config.horario_activo:
+    if config.cuando == "apagado":
         return False
-    return esta_en_horario(config.horario_reglas, ahora)
+    if config.cuando == "siempre":
+        return True
+    return esta_en_horario_config(config.horario_general, config.horario_especial, ahora)

@@ -9,22 +9,7 @@ import './AsistenteIAPage.css'
 //   { tipo: 'siempre', dias: [0..6], todo_el_dia, franjas: [[desde, hasta]] }   (se repite cada semana)
 //   { tipo: 'fechas', desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD', todo_el_dia, franjas }  (solo en ese período)
 // Una franja con "desde" mayor que "hasta" (ej. 18:00 a 06:00) pasa a la madrugada del día siguiente.
-const DIAS = [
-  { n: 0, letra: 'L', nombre: 'Lunes', plural: 'lunes' },
-  { n: 1, letra: 'M', nombre: 'Martes', plural: 'martes' },
-  { n: 2, letra: 'X', nombre: 'Miércoles', plural: 'miércoles' },
-  { n: 3, letra: 'J', nombre: 'Jueves', plural: 'jueves' },
-  { n: 4, letra: 'V', nombre: 'Viernes', plural: 'viernes' },
-  { n: 5, letra: 'S', nombre: 'Sábado', plural: 'sábados' },
-  { n: 6, letra: 'D', nombre: 'Domingo', plural: 'domingos' },
-]
-
 const FRANJA_VACIA = ['', '']
-
-// Una regla nueva empieza en blanco: el usuario elige días, fechas y horas.
-function reglaNueva() {
-  return { tipo: 'siempre', dias: [], todo_el_dia: false, franjas: [[...FRANJA_VACIA]] }
-}
 
 function reglaCompleta(r) {
   if (r.tipo === 'fechas') {
@@ -36,27 +21,22 @@ function reglaCompleta(r) {
   return r.franjas?.length > 0 && r.franjas.every(([d, h]) => d && h && d !== h)
 }
 
-// Deja la regla con solo los campos que corresponden a su tipo (así se
-// compara y se guarda siempre igual).
-function normalizarRegla(r) {
-  const base = r.tipo === 'fechas'
-    ? { tipo: 'fechas', desde: r.desde, hasta: r.hasta }
-    : { tipo: 'siempre', dias: [...(r.dias || [])].sort((x, y) => x - y) }
-  return { ...base, todo_el_dia: !!r.todo_el_dia, franjas: r.todo_el_dia ? [] : (r.franjas || []).map((f) => [f[0], f[1]]) }
+// Horario especial con solo los campos que se guardan (así se compara y se guarda siempre igual).
+function normalizarEspecial(e) {
+  if (!e) return null
+  return { desde: e.desde, hasta: e.hasta, todo_el_dia: !!e.todo_el_dia, franjas: e.todo_el_dia ? [] : (e.franjas || []).map((f) => [f[0], f[1]]) }
+}
+
+function fmtHora(hhmm) {
+  if (!hhmm) return '…'
+  const [h, m] = hhmm.split(':').map(Number)
+  const sufijo = h >= 12 ? 'p. m.' : 'a. m.'
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${sufijo}`
 }
 
 function fmtFechaLarga(iso) {
   if (!iso) return '…'
   return new Date(`${iso}T00:00:00`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })
-}
-
-function textoDias(dias) {
-  const ds = [...dias].sort((a, b) => a - b)
-  if (ds.length === 7) return 'todos los días'
-  const seguidos = ds.every((d, i) => i === 0 || d === ds[i - 1] + 1)
-  if (ds.length >= 3 && seguidos) return `de ${DIAS[ds[0]].plural.replace(/s$/, '')} a ${DIAS[ds[ds.length - 1]].plural.replace(/s$/, '')}`
-  const nombres = ds.map((d) => DIAS[d].plural)
-  return nombres.length > 1 ? `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}` : nombres[0]
 }
 
 function textoHoras(r) {
@@ -66,14 +46,36 @@ function textoHoras(r) {
   return partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}` : partes[0]
 }
 
-function resumenRegla(r) {
-  if (!reglaCompleta(r)) return r.tipo === 'fechas' ? 'Completa las fechas y las horas.' : 'Marca los días y completa las horas.'
-  if (r.tipo === 'fechas') {
-    return `Del ${fmtFechaLarga(r.desde)} al ${fmtFechaLarga(r.hasta)}, todos los días, ${textoHoras(r)}.`
-  }
-  if (!r.dias?.length) return 'Elige al menos un día de la semana.'
-  const dias = textoDias(r.dias)
-  return `${dias.charAt(0).toUpperCase()}${dias.slice(1)}, ${textoHoras(r)}.`
+function Fila({ titulo, resumen, abierta, onToggle, children }) {
+  return (
+    <div className={`asistente-ia-page__fila ${abierta ? 'asistente-ia-page__fila--abierta' : ''}`}>
+      <button type="button" className="asistente-ia-page__fila-cab" aria-expanded={abierta} onClick={onToggle}>
+        <span className="asistente-ia-page__fila-textos">
+          <span className="asistente-ia-page__fila-titulo">{titulo}</span>
+          <span className="asistente-ia-page__fila-resumen">{resumen}</span>
+        </span>
+        <span className="asistente-ia-page__fila-accion">{abierta ? 'Cerrar ˄' : 'Editar ›'}</span>
+      </button>
+      {abierta && <div className="asistente-ia-page__fila-cuerpo">{children}</div>}
+    </div>
+  )
+}
+
+const MODOS_RESPUESTA = [
+  { key: 'ia', titulo: 'Solo agente', texto: 'Conversa sobre productos, precios y disponibilidad.', aviso_activo: false, ia_activa: true },
+  { key: 'ambos', titulo: 'Bienvenida + agente', texto: 'Envía el mensaje de bienvenida y luego conversa.', aviso_activo: true, ia_activa: true },
+  { key: 'aviso', titulo: 'Solo bienvenida', texto: 'Envía el mensaje de bienvenida una vez y no conversa.', aviso_activo: true, ia_activa: false },
+]
+
+const CUANDO_OPCIONES = [
+  { key: 'siempre', titulo: 'Siempre encendido', texto: 'Responde a toda hora, todos los días.' },
+  { key: 'horario', titulo: 'Según horario', texto: 'Solo responde en los horarios que definas.' },
+  { key: 'apagado', titulo: 'Apagado', texto: 'No responde nada.' },
+]
+
+function recortar(texto, max = 70) {
+  const t = (texto || '').replace(/\s+/g, ' ').trim()
+  return t.length > max ? `${t.slice(0, max)}…` : t
 }
 
 const TABS = [
@@ -125,15 +127,16 @@ export default function AsistenteIAPage() {
   const { toast, showToast, hideToast } = useToast()
 
   const [tab, setTab] = useState('agente')
+  const [filaAbierta, setFilaAbierta] = useState(null)
+  const alternarFila = (k) => setFilaAbierta((a) => (a === k ? null : k))
   const [config, setConfig] = useState(null)
   const [loadingConfig, setLoadingConfig] = useState(true)
-  const [guardandoEstado, setGuardandoEstado] = useState(false)
-  const [reglas, setReglas] = useState(null)
+  const [generalBorrador, setGeneralBorrador] = useState(null)
+  const [especialBorrador, setEspecialBorrador] = useState(null)
+  const [editandoEspecial, setEditandoEspecial] = useState(false)
   const [guardandoHorario, setGuardandoHorario] = useState(false)
 
-  const [mostrarLineas, setMostrarLineas] = useState(false)
   const [guardandoLinea, setGuardandoLinea] = useState(null)
-  const estadoRef = useRef(null)
 
   const [rango, setRango] = useState('7d')
   const [uso, setUso] = useState(null)
@@ -150,6 +153,10 @@ export default function AsistenteIAPage() {
   const [imagenTraspasoUrl, setImagenTraspasoUrl] = useState(null)
   const inputImagenRef = useRef(null)
 
+  const [mensajeAsesorBorrador, setMensajeAsesorBorrador] = useState('')
+  const [mensajeCierreBorrador, setMensajeCierreBorrador] = useState('')
+  const [horarioAtencionBorrador, setHorarioAtencionBorrador] = useState('')
+
   const [instruccionesBorrador, setInstruccionesBorrador] = useState('')
   const [guardandoInstrucciones, setGuardandoInstrucciones] = useState(false)
 
@@ -158,9 +165,13 @@ export default function AsistenteIAPage() {
     try {
       const data = await obtenerConfigBot()
       setConfig(data)
-      setReglas(data.horario_reglas)
+      setGeneralBorrador(data.horario_general)
+      setEspecialBorrador(data.horario_especial)
       setInstruccionesBorrador(data.instrucciones_extra || '')
       setTraspasoMensaje(data.traspaso_mensaje || '')
+      setMensajeAsesorBorrador(data.mensaje_asesor || '')
+      setMensajeCierreBorrador(data.mensaje_cierre || '')
+      setHorarioAtencionBorrador(data.horario_atencion || '')
     } catch (e) {
       showToast(e.response?.data?.detail || 'No se pudo cargar la configuración del asistente', 'error')
     } finally {
@@ -187,15 +198,6 @@ export default function AsistenteIAPage() {
   useEffect(() => { cargarConfig() }, [cargarConfig])
   useEffect(() => { cargarUso(rango) }, [rango, cargarUso])
 
-  useEffect(() => {
-    if (!mostrarLineas) return
-    const cerrarSiEsAfuera = (e) => {
-      if (estadoRef.current && !estadoRef.current.contains(e.target)) setMostrarLineas(false)
-    }
-    document.addEventListener('mousedown', cerrarSiEsAfuera)
-    return () => document.removeEventListener('mousedown', cerrarSiEsAfuera)
-  }, [mostrarLineas])
-
   const cambiarModoLinea = async (lineaId, modo) => {
     setGuardandoLinea(lineaId)
     try {
@@ -208,62 +210,53 @@ export default function AsistenteIAPage() {
     }
   }
 
-  const cambiarHorarioActivo = async (activo) => {
-    setGuardandoEstado(true)
-    try {
-      const data = await actualizarConfigBot({ horario_activo: activo })
-      setConfig(data)
-    } catch (e) {
-      showToast(e.response?.data?.detail || 'No se pudo actualizar el horario automático', 'error')
-    } finally {
-      setGuardandoEstado(false)
-    }
+  const cambiarEspecial = (cambios) => setEspecialBorrador((prev) => ({ ...prev, ...cambios }))
+
+  const crearEspecial = () => {
+    setEspecialBorrador({ desde: '', hasta: '', todo_el_dia: true, franjas: [] })
+    setEditandoEspecial(true)
   }
 
-  const cambiarRegla = (i, cambios) => {
-    setReglas((prev) => prev.map((r, k) => (k === i ? { ...r, ...cambios } : r)))
+  const cancelarEspecial = () => {
+    setEspecialBorrador(config.horario_especial)
+    setEditandoEspecial(false)
   }
 
-  const cambiarTipoRegla = (i, tipo) => {
-    cambiarRegla(i, tipo === 'fechas'
-      ? { tipo, desde: reglas[i].desde || '', hasta: reglas[i].hasta || '' }
-      : { tipo, dias: reglas[i].dias || [] })
+  const cambiarTodoElDia = (todo) => {
+    cambiarEspecial({ todo_el_dia: todo, franjas: especialBorrador.franjas?.length ? especialBorrador.franjas : [[...FRANJA_VACIA]] })
   }
 
-  const alternarDia = (i, dia) => {
-    const dias = reglas[i].dias || []
-    cambiarRegla(i, { dias: dias.includes(dia) ? dias.filter((d) => d !== dia) : [...dias, dia] })
+  const cambiarFranja = (k, posicion, valor) => {
+    cambiarEspecial({ franjas: especialBorrador.franjas.map((f, j) => (j === k ? (posicion === 0 ? [valor, f[1]] : [f[0], valor]) : f)) })
   }
 
-  const cambiarTodoElDia = (i, todo) => {
-    const franjas = reglas[i].franjas?.length ? reglas[i].franjas : [[...FRANJA_VACIA]]
-    cambiarRegla(i, { todo_el_dia: todo, franjas })
-  }
+  const agregarFranja = () => cambiarEspecial({ franjas: [...especialBorrador.franjas, [...FRANJA_VACIA]] })
 
-  const cambiarFranja = (i, k, posicion, valor) => {
-    cambiarRegla(i, { franjas: reglas[i].franjas.map((f, j) => (j === k ? (posicion === 0 ? [valor, f[1]] : [f[0], valor]) : f)) })
-  }
+  const quitarFranja = (k) => cambiarEspecial({ franjas: especialBorrador.franjas.filter((_, j) => j !== k) })
 
-  const agregarFranja = (i) => cambiarRegla(i, { franjas: [...reglas[i].franjas, [...FRANJA_VACIA]] })
-
-  const quitarFranja = (i, k) => cambiarRegla(i, { franjas: reglas[i].franjas.filter((_, j) => j !== k) })
-
-  const agregarRegla = () => setReglas((prev) => [...prev, reglaNueva()])
-
-  const quitarRegla = (i) => setReglas((prev) => prev.filter((_, k) => k !== i))
-
-  const guardarHorario = async () => {
+  const guardarHorarioConfig = async (cambios, mensajeOk) => {
     setGuardandoHorario(true)
     try {
-      const data = await actualizarConfigBot({ horario_reglas: reglas.map(normalizarRegla) })
+      const data = await actualizarConfigBot(cambios)
       setConfig(data)
-      setReglas(data.horario_reglas)
-      showToast('Horario guardado', 'success')
+      setGeneralBorrador(data.horario_general)
+      setEspecialBorrador(data.horario_especial)
+      setEditandoEspecial(false)
+      showToast(mensajeOk, 'success')
     } catch (e) {
       showToast(e.response?.data?.detail || 'No se pudo guardar el horario', 'error')
     } finally {
       setGuardandoHorario(false)
     }
+  }
+
+  const guardarGeneral = () => guardarHorarioConfig({ horario_general: generalBorrador }, 'Horario general guardado')
+
+  const guardarEspecial = () => guardarHorarioConfig({ horario_especial: normalizarEspecial(especialBorrador) }, 'Horario especial guardado')
+
+  const quitarEspecial = () => {
+    if (!config.horario_especial) { setEspecialBorrador(null); setEditandoEspecial(false); return }
+    guardarHorarioConfig({ quitar_horario_especial: true }, 'Horario especial eliminado')
   }
 
   useEffect(() => {
@@ -312,6 +305,9 @@ export default function AsistenteIAPage() {
       const data = await actualizarConfigBot(cambios)
       setConfig(data)
       setTraspasoMensaje(data.traspaso_mensaje || '')
+      setMensajeAsesorBorrador(data.mensaje_asesor || '')
+      setMensajeCierreBorrador(data.mensaje_cierre || '')
+      setHorarioAtencionBorrador(data.horario_atencion || '')
       if (mensajeOk) showToast(mensajeOk, 'success')
     } catch (e) {
       showToast(e.response?.data?.detail || 'No se pudo guardar el traspaso', 'error')
@@ -328,7 +324,7 @@ export default function AsistenteIAPage() {
     try {
       const data = await subirImagenTraspaso(archivo)
       setConfig(data)
-      showToast(data.traspaso_activo ? 'Imagen guardada' : 'Imagen guardada. Falta activar «Pasar con un asesor» para que se envíe.', 'success')
+      showToast('Imagen guardada', 'success')
     } catch (err) {
       showToast(err.response?.data?.detail || 'No se pudo subir la imagen', 'error')
     } finally {
@@ -361,11 +357,16 @@ export default function AsistenteIAPage() {
     }
   }
 
-  const horarioModificado = config && reglas && JSON.stringify(config.horario_reglas.map(normalizarRegla)) !== JSON.stringify(reglas.map(normalizarRegla))
+  const hoyISO = new Date().toLocaleDateString('en-CA')
+  const especialActivoHoy = !!config?.horario_especial && config.horario_especial.desde <= hoyISO && hoyISO <= config.horario_especial.hasta
+  const generalModificado = config && generalBorrador && JSON.stringify(config.horario_general) !== JSON.stringify(generalBorrador)
+  const especialModificado = config && especialBorrador && JSON.stringify(normalizarEspecial(config.horario_especial)) !== JSON.stringify(normalizarEspecial(especialBorrador))
   const pctConsumido = config && Number(config.recargas_usd) > 0
     ? Math.min(100, Math.max(0, ((Number(config.recargas_usd) - Number(config.saldo_usd)) / Number(config.recargas_usd)) * 100))
     : 0
   const traspasoMensajeModificado = config && traspasoMensaje !== (config.traspaso_mensaje || '')
+  const asesorModificado = config && (mensajeAsesorBorrador !== (config.mensaje_asesor || '') || mensajeCierreBorrador !== (config.mensaje_cierre || ''))
+  const horarioAtencionModificado = config && horarioAtencionBorrador !== (config.horario_atencion || '')
   const instruccionesModificadas = config && instruccionesBorrador !== (config.instrucciones_extra || '')
 
   const maxCosto = uso ? Math.max(1e-6, ...uso.por_dia.map((d) => d.costo_usd)) : 1
@@ -374,7 +375,7 @@ export default function AsistenteIAPage() {
     <div className="asistente-ia-page">
       <div className="asistente-ia-page__header">
         <h1 className="asistente-ia-page__title">Asistente de IA</h1>
-        <span className="asistente-ia-page__subtitle">WhatsApp fuera de horario</span>
+        <span className="asistente-ia-page__subtitle">Atiende por WhatsApp</span>
       </div>
 
       <div className="asistente-ia-page__tabs" role="tablist" aria-label="Secciones del asistente">
@@ -395,67 +396,22 @@ export default function AsistenteIAPage() {
 
       {tab === 'agente' && (
         <>
-      {/* ── Control del asistente ── */}
-      <section className="asistente-ia-page__card">
-        <div className="asistente-ia-page__card-header">
-          <h2>Control del asistente</h2>
-          {config && (
-            <div className="asistente-ia-page__estado-wrap" ref={estadoRef}>
-              <button
-                type="button"
-                className={`asistente-ia-page__estado-badge asistente-ia-page__estado-badge--btn ${
-                  config.lineas.every((l) => l.activo_ahora)
-                    ? 'asistente-ia-page__estado-badge--on'
-                    : config.lineas.every((l) => !l.activo_ahora)
-                      ? 'asistente-ia-page__estado-badge--off'
-                      : 'asistente-ia-page__estado-badge--mixto'
-                }`}
-                onClick={() => setMostrarLineas((v) => !v)}
-              >
-                {etiquetaEstadoLineas(config.lineas)}
-              </button>
-              {mostrarLineas && (
-                <div className="asistente-ia-page__estado-popover">
-                  <p className="asistente-ia-page__estado-popover-titulo">Control manual por línea</p>
-                  {config.lineas.map((linea) => (
-                    <div key={linea.id} className="asistente-ia-page__estado-popover-linea">
-                      <span>
-                        {linea.nombre}
-                        {linea.modo === 'auto' && (
-                          <span className="asistente-ia-page__estado-popover-hint">
-                            {linea.activo_ahora ? ' (en horario)' : ' (fuera de horario)'}
-                          </span>
-                        )}
-                        {linea.modo === 'on' && !linea.activo_ahora && (
-                          <span className="asistente-ia-page__estado-popover-hint"> (sin saldo)</span>
-                        )}
-                      </span>
-                      <div className="asistente-ia-page__modo-linea" role="group">
-                        {MODOS_LINEA.map((m) => (
-                          <button
-                            key={m.key}
-                            type="button"
-                            className={`asistente-ia-page__modo-btn ${linea.modo === m.key ? `asistente-ia-page__modo-btn--activo asistente-ia-page__modo-btn--${m.key}` : ''}`}
-                            disabled={guardandoLinea === linea.id}
-                            onClick={() => linea.modo !== m.key && cambiarModoLinea(linea.id, m.key)}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+      {/* ── Estado ── */}
+      {config && (
+        <div className="asistente-ia-page__estado-linea">
+          <span
+            className={`asistente-ia-page__estado-badge ${
+              config.lineas.every((l) => l.activo_ahora)
+                ? 'asistente-ia-page__estado-badge--on'
+                : config.lineas.every((l) => !l.activo_ahora)
+                  ? 'asistente-ia-page__estado-badge--off'
+                  : 'asistente-ia-page__estado-badge--mixto'
+            }`}
+          >
+            {etiquetaEstadoLineas(config.lineas)}
+          </span>
         </div>
-
-        <p className="asistente-ia-page__hint">
-          Aquí se prende o apaga el asistente en cada línea de WhatsApp. Más abajo se configura cuándo responde
-          solo, qué hace cuando un cliente pide una persona y cómo habla.
-        </p>
-      </section>
+      )}
 
         {loadingConfig || !config ? (
           <section className="asistente-ia-page__card">
@@ -464,213 +420,289 @@ export default function AsistenteIAPage() {
         ) : (
           <>
             <section className="asistente-ia-page__card">
-              <div className="asistente-ia-page__card-header">
-                <h2>Horario automático</h2>
-                <label className="asistente-ia-page__toggle-inline">
-                  <span>{config.horario_activo ? 'Activado' : 'Desactivado'}</span>
-                  <input
-                    type="checkbox"
-                    checked={config.horario_activo}
-                    disabled={guardandoEstado}
-                    onChange={(e) => cambiarHorarioActivo(e.target.checked)}
-                  />
-                </label>
+              <h2 className="asistente-ia-page__pregunta">¿Cuándo responde?</h2>
+              <div>
+                <div className="asistente-ia-page__seg-cuando" role="radiogroup" aria-label="¿Cuándo responde?">
+                  {CUANDO_OPCIONES.map((o) => (
+                    <button
+                      key={o.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={config.cuando === o.key}
+                      disabled={guardandoTraspaso}
+                      className={config.cuando === o.key ? 'is-active' : ''}
+                      onClick={() => config.cuando !== o.key && guardarTraspaso({ cuando: o.key }, `Listo: ${o.titulo.toLowerCase()}`)}
+                    >
+                      {o.titulo}
+                    </button>
+                  ))}
+                </div>
+                <p className="asistente-ia-page__hint asistente-ia-page__seg-hint">
+                  {CUANDO_OPCIONES.find((o) => o.key === config.cuando)?.texto}
+                </p>
               </div>
-              <p className="asistente-ia-page__hint">
-                Cada regla dice cuándo responde el asistente por sí solo. «Siempre» se repite cada semana en los
-                días que marques; «Entre fechas» aplica solo en ese período, todos los días. Si varias reglas
-                coinciden, basta con que una aplique.
-              </p>
 
-              <div className="asistente-ia-page__reglas">
-                {reglas && reglas.length === 0 && (
-                  <p className="asistente-ia-page__hint">Todavía no hay reglas: el asistente no responde solo en ningún horario. Agrega una para empezar.</p>
-                )}
-                {reglas && reglas.map((regla, i) => (
-                  <div key={i} className="asistente-ia-page__regla">
-                    <div className="asistente-ia-page__regla-header">
-                      <span className="asistente-ia-page__regla-titulo">Regla {i + 1}</span>
-                      <button type="button" className="asistente-ia-page__btn-link" onClick={() => quitarRegla(i)}>
-                        Eliminar regla
-                      </button>
-                    </div>
-
-                    <div className="asistente-ia-page__regla-cuerpo">
-                      <div className="asistente-ia-page__regla-col">
-                        <p className="asistente-ia-page__regla-label">1 · ¿Cuándo aplica?</p>
-                        <div className="asistente-ia-page__segmento" role="group" aria-label="Período">
-                          {[['siempre', 'Siempre'], ['fechas', 'Entre fechas']].map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={regla.tipo === key}
-                              className={regla.tipo === key ? 'is-active' : ''}
-                              onClick={() => regla.tipo !== key && cambiarTipoRegla(i, key)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {regla.tipo === 'fechas' ? (
-                          <div className="asistente-ia-page__fila-campos">
-                            <span>Desde</span>
-                            <input type="date" value={regla.desde || ''} max={regla.hasta || undefined} onChange={(e) => cambiarRegla(i, { desde: e.target.value })} aria-label="Fecha inicial" />
-                            <span>hasta</span>
-                            <input type="date" value={regla.hasta || ''} min={regla.desde || undefined} onChange={(e) => cambiarRegla(i, { hasta: e.target.value })} aria-label="Fecha final" />
-                          </div>
-                        ) : (
-                          <>
-                            <p className="asistente-ia-page__regla-label asistente-ia-page__regla-label--sep">2 · ¿Qué días de la semana?</p>
-                            <div className="asistente-ia-page__dias" role="group" aria-label="Días de la semana">
-                              {DIAS.map((d) => (
-                                <button
-                                  key={d.n}
-                                  type="button"
-                                  title={d.nombre}
-                                  aria-label={d.nombre}
-                                  aria-pressed={regla.dias?.includes(d.n)}
-                                  className={regla.dias?.includes(d.n) ? 'is-active' : ''}
-                                  onClick={() => alternarDia(i, d.n)}
-                                >
-                                  {d.letra}
-                                </button>
-                              ))}
-                            </div>
-                          </>
-                        )}
+              {config.cuando === 'horario' && generalBorrador && (
+                <div className="asistente-ia-page__horario-detalle">
+                  <div className="asistente-ia-page__horario-cajas">
+                    <div className="asistente-ia-page__caja">
+                      <div className="asistente-ia-page__caja-cab">
+                        <h3>Horario general</h3>
+                        <button type="button" className="asistente-ia-page__btn-link asistente-ia-page__btn-link--primary" onClick={() => alternarFila('horario')}>
+                          {filaAbierta === 'horario' ? 'Cerrar ˄' : 'Cambiar ›'}
+                        </button>
                       </div>
-
-                      <div className="asistente-ia-page__regla-col">
-                        <p className="asistente-ia-page__regla-label">{regla.tipo === 'fechas' ? '2' : '3'} · ¿A qué horas responde?</p>
-                        <div className="asistente-ia-page__segmento" role="group" aria-label="Horas">
-                          {[[true, 'Todo el día'], [false, 'Franjas horarias']].map(([val, label]) => (
-                            <button
-                              key={label}
-                              type="button"
-                              aria-pressed={!!regla.todo_el_dia === val}
-                              className={!!regla.todo_el_dia === val ? 'is-active' : ''}
-                              onClick={() => !!regla.todo_el_dia !== val && cambiarTodoElDia(i, val)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {!regla.todo_el_dia && (
-                          <div className="asistente-ia-page__franjas">
-                            {regla.franjas.map((f, k) => (
-                              <div key={k} className="asistente-ia-page__fila-campos">
-                                <span>Desde</span>
-                                <input type="time" value={f[0]} onChange={(e) => cambiarFranja(i, k, 0, e.target.value)} aria-label="Hora inicial" />
-                                <span>hasta</span>
-                                <input type="time" value={f[1]} onChange={(e) => cambiarFranja(i, k, 1, e.target.value)} aria-label="Hora final" />
-                                {regla.franjas.length > 1 && (
-                                  <button type="button" className="asistente-ia-page__horario-rango-quitar" onClick={() => quitarFranja(i, k)} title="Quitar franja" aria-label="Quitar franja">×</button>
-                                )}
-                              </div>
-                            ))}
-                            <button type="button" className="asistente-ia-page__btn-link asistente-ia-page__btn-link--primary" onClick={() => agregarFranja(i)}>
-                              + Agregar otra franja
-                            </button>
-                          </div>
-                        )}
+                      <div className="asistente-ia-page__caja-cuerpo">
+                        <strong>Lunes a sábado</strong>
+                        <span>{fmtHora(config.horario_general.noche_desde)} a {fmtHora(config.horario_general.noche_hasta)}</span>
+                        <strong>Domingo</strong>
+                        <span>{config.horario_general.domingo_todo_dia ? `Todo el día, hasta el lunes ${fmtHora(config.horario_general.noche_hasta)}` : 'Igual que el resto de la semana'}</span>
                       </div>
                     </div>
 
-                    <p className="asistente-ia-page__regla-resumen"><strong>En resumen:</strong> {resumenRegla(regla)}</p>
+                    <div className="asistente-ia-page__caja">
+                      <div className="asistente-ia-page__caja-cab">
+                        <h3>Horario especial <span className="asistente-ia-page__opcional">(opcional)</span></h3>
+                        {config.horario_especial && (
+                          <span className={`asistente-ia-page__etiqueta ${especialActivoHoy ? 'asistente-ia-page__etiqueta--on' : ''}`}>
+                            {especialActivoHoy ? 'Activo ahora' : 'Programado'}
+                          </span>
+                        )}
+                      </div>
+                      {config.horario_especial ? (
+                        <>
+                          <div className="asistente-ia-page__caja-cuerpo">
+                            <strong>{fmtFechaLarga(config.horario_especial.desde)} al {fmtFechaLarga(config.horario_especial.hasta)}</strong>
+                            <span>{config.horario_especial.todo_el_dia ? 'Todo el día' : textoHoras(config.horario_especial)}</span>
+                            <span className="asistente-ia-page__caja-nota">Manda sobre el general y se elimina solo al terminar.</span>
+                          </div>
+                          <div className="asistente-ia-page__especial-acciones">
+                            <button type="button" className="asistente-ia-page__btn-link asistente-ia-page__btn-link--primary" onClick={() => setEditandoEspecial(true)}>Editar</button>
+                            <button type="button" className="asistente-ia-page__btn-link asistente-ia-page__btn-link--peligro" disabled={guardandoHorario} onClick={quitarEspecial}>Quitar</button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="asistente-ia-page__caja-cuerpo">
+                            <span>Para vacaciones o festivos. Solo puede haber uno: manda sobre el general y se elimina solo al terminar.</span>
+                          </div>
+                          {!editandoEspecial && (
+                            <button type="button" className="asistente-ia-page__btn-agregar" onClick={crearEspecial}>+ Crear horario especial</button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
-                ))}
-              </div>
 
-              <button type="button" className="asistente-ia-page__btn-agregar" onClick={agregarRegla}>+ Agregar regla</button>
-
-              <div className="asistente-ia-page__horario-acciones">
-                <button
-                  type="button"
-                  className="asistente-ia-page__btn-guardar"
-                  disabled={!horarioModificado || guardandoHorario || !reglas.every(reglaCompleta)}
-                  onClick={guardarHorario}
-                >
-                  {guardandoHorario ? 'Guardando...' : 'Guardar horario'}
-                </button>
-              </div>
+                    {filaAbierta === 'horario' && (
+                      <div className="asistente-ia-page__regla">
+                        <div className="asistente-ia-page__regla-filas">
+                          <div className="asistente-ia-page__regla-fila">
+                            <span className="asistente-ia-page__regla-etiqueta">Lunes a sábado</span>
+                            <div className="asistente-ia-page__regla-control">
+                              <div className="asistente-ia-page__fila-campos">
+                                <span>Desde</span>
+                                <input type="time" value={generalBorrador.noche_desde} onChange={(e) => setGeneralBorrador({ ...generalBorrador, noche_desde: e.target.value })} aria-label="Hora inicial" />
+                                <span>hasta las</span>
+                                <input type="time" value={generalBorrador.noche_hasta} onChange={(e) => setGeneralBorrador({ ...generalBorrador, noche_hasta: e.target.value })} aria-label="Hora final" />
+                                <span className="asistente-ia-page__hint">del día siguiente</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="asistente-ia-page__regla-fila">
+                            <span className="asistente-ia-page__regla-etiqueta">Domingo</span>
+                            <div className="asistente-ia-page__regla-control">
+                              <label className="asistente-ia-page__check">
+                                <input type="checkbox" checked={generalBorrador.domingo_todo_dia} onChange={(e) => setGeneralBorrador({ ...generalBorrador, domingo_todo_dia: e.target.checked })} />
+                                <span>Todo el día, hasta el lunes a las {fmtHora(generalBorrador.noche_hasta)}</span>
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="asistente-ia-page__horario-acciones">
+                          <span />
+                          <button
+                            type="button"
+                            className="asistente-ia-page__btn-guardar"
+                            disabled={!generalModificado || guardandoHorario || !generalBorrador.noche_desde || !generalBorrador.noche_hasta || generalBorrador.noche_desde === generalBorrador.noche_hasta}
+                            onClick={guardarGeneral}
+                          >
+                            {guardandoHorario ? 'Guardando...' : 'Guardar horario general'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {especialBorrador && editandoEspecial && (
+                      <div className="asistente-ia-page__regla">
+                        <div className="asistente-ia-page__regla-filas">
+                          <div className="asistente-ia-page__regla-fila">
+                            <span className="asistente-ia-page__regla-etiqueta">Fechas</span>
+                            <div className="asistente-ia-page__regla-control">
+                              <div className="asistente-ia-page__fila-campos">
+                                <span>Desde</span>
+                                <input type="date" value={especialBorrador.desde || ''} max={especialBorrador.hasta || undefined} onChange={(e) => cambiarEspecial({ desde: e.target.value })} aria-label="Fecha inicial" />
+                                <span>hasta</span>
+                                <input type="date" value={especialBorrador.hasta || ''} min={especialBorrador.desde || undefined} onChange={(e) => cambiarEspecial({ hasta: e.target.value })} aria-label="Fecha final" />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="asistente-ia-page__regla-fila">
+                            <span className="asistente-ia-page__regla-etiqueta">Horas</span>
+                            <div className="asistente-ia-page__regla-control">
+                              <div className="asistente-ia-page__segmento" role="group" aria-label="Horas">
+                                {[[true, 'Todo el día'], [false, 'Franjas horarias']].map(([val, label]) => (
+                                  <button
+                                    key={label}
+                                    type="button"
+                                    aria-pressed={!!especialBorrador.todo_el_dia === val}
+                                    className={!!especialBorrador.todo_el_dia === val ? 'is-active' : ''}
+                                    onClick={() => !!especialBorrador.todo_el_dia !== val && cambiarTodoElDia(val)}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                              {!especialBorrador.todo_el_dia && (
+                                <div className="asistente-ia-page__franjas">
+                                  {especialBorrador.franjas.map((f, k) => (
+                                    <div key={k} className="asistente-ia-page__fila-campos">
+                                      <span>Desde</span>
+                                      <input type="time" value={f[0]} onChange={(e) => cambiarFranja(k, 0, e.target.value)} aria-label="Hora inicial" />
+                                      <span>hasta</span>
+                                      <input type="time" value={f[1]} onChange={(e) => cambiarFranja(k, 1, e.target.value)} aria-label="Hora final" />
+                                      {especialBorrador.franjas.length > 1 && (
+                                        <button type="button" className="asistente-ia-page__horario-rango-quitar" onClick={() => quitarFranja(k)} title="Quitar franja" aria-label="Quitar franja">×</button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button type="button" className="asistente-ia-page__btn-link asistente-ia-page__btn-link--primary" onClick={agregarFranja}>
+                                    + Agregar otra franja
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="asistente-ia-page__horario-acciones">
+                          <button type="button" className="asistente-ia-page__btn-secundario" disabled={guardandoHorario} onClick={cancelarEspecial}>
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            className="asistente-ia-page__btn-guardar"
+                            disabled={!especialModificado || guardandoHorario || !reglaCompleta({ tipo: 'fechas', ...especialBorrador })}
+                            onClick={guardarEspecial}
+                          >
+                            {guardandoHorario ? 'Guardando...' : 'Guardar'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                </div>
+              )}
             </section>
 
             <section className="asistente-ia-page__card">
-              <div className="asistente-ia-page__card-header">
-                <h2>Pasar con un asesor</h2>
-                <label className="asistente-ia-page__toggle-inline">
-                  <span>{config.traspaso_activo ? 'Activado' : 'Desactivado'}</span>
-                  <input
-                    type="checkbox"
-                    checked={config.traspaso_activo}
-                    disabled={guardandoTraspaso}
-                    onChange={(e) => guardarTraspaso({ traspaso_activo: e.target.checked })}
-                  />
-                </label>
+              <h2 className="asistente-ia-page__pregunta">¿Qué hace el asistente cuando escribe un cliente?</h2>
+              <div className="asistente-ia-page__modos" role="radiogroup">
+                {MODOS_RESPUESTA.map((m) => {
+                  const activo = config.aviso_activo === m.aviso_activo && config.ia_activa === m.ia_activa
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={activo}
+                      disabled={guardandoTraspaso}
+                      className={`asistente-ia-page__modo ${activo ? 'asistente-ia-page__modo--activo' : ''}`}
+                      onClick={() => !activo && guardarTraspaso(
+                        { aviso_activo: m.aviso_activo, ia_activa: m.ia_activa },
+                        `Listo: ${m.titulo.toLowerCase()}`,
+                      )}
+                    >
+                      <span className="asistente-ia-page__modo-titulo">{m.titulo}</span>
+                      <span className="asistente-ia-page__modo-texto">{m.texto}</span>
+                    </button>
+                  )
+                })}
               </div>
-              {!config.traspaso_activo && (
+              {!config.aviso_activo && !config.ia_activa && (
                 <p className="asistente-ia-page__alerta asistente-ia-page__alerta--aviso">
-                  Está desactivado: el asistente no enviará este aviso hasta que lo actives (interruptor de arriba a la derecha).
+                  No hay ninguna opción elegida: el asistente no escribirá nada. Elige una de arriba.
                 </p>
               )}
-              <p className="asistente-ia-page__hint">
-                Cuando un cliente pida hablar con una persona, el asistente le envía este aviso y se apaga solo en
-                ese chat, para no gastar saldo. Se vuelve a prender desde el chat de WhatsApp. Útil, por ejemplo, en
-                vacaciones o festivos.
-              </p>
+            </section>
 
-              <textarea
-                className="asistente-ia-page__textarea"
-                rows={4}
-                maxLength={MAX_TRASPASO}
-                placeholder="Ej: Estimado cliente, estamos en vacaciones colectivas del 24 de diciembre al 11 de enero. Un asesor te atenderá a partir del martes 12 de enero."
-                value={traspasoMensaje}
-                onChange={(e) => setTraspasoMensaje(e.target.value)}
-              />
 
-              <div className="asistente-ia-page__traspaso-imagen">
+            <Fila
+              titulo="Mensaje de bienvenida"
+              resumen={
+                !config.aviso_activo ? 'Desactivado (imagen y texto opcionales)' :
+                [config.traspaso_tiene_imagen ? 'Imagen' : null, config.traspaso_mensaje ? `«${recortar(config.traspaso_mensaje)}»` : null]
+                  .filter(Boolean).join(' + ') || 'Sin configurar'
+              }
+              abierta={filaAbierta === 'aviso'}
+              onToggle={() => alternarFila('aviso')}
+            >
+            <div className="asistente-ia-page__fila-contenido">
+              <div className="asistente-ia-page__aviso">
+                <input ref={inputImagenRef} type="file" accept="image/png,image/jpeg" hidden onChange={elegirImagenTraspaso} />
                 {urlImagenTraspaso ? (
-                  <img src={urlImagenTraspaso} alt="Imagen del aviso de traspaso" />
+                  <div className="asistente-ia-page__miniatura">
+                    <img src={urlImagenTraspaso} alt="Imagen del aviso" />
+                    <div className="asistente-ia-page__miniatura-acciones">
+                      <button type="button" title="Cambiar imagen" aria-label="Cambiar imagen" disabled={guardandoTraspaso} onClick={() => inputImagenRef.current?.click()}>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
+                      </button>
+                      <button type="button" title="Eliminar imagen" aria-label="Eliminar imagen" className="is-peligro" disabled={guardandoTraspaso} onClick={quitarImagen}>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6M14 11v6" /></svg>
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  <span className="asistente-ia-page__hint">Sin imagen (opcional, PNG o JPG hasta 5 MB). Si la subes, el mensaje va como pie de la imagen.</span>
-                )}
-                <div className="asistente-ia-page__traspaso-imagen-acciones">
-                  <input ref={inputImagenRef} type="file" accept="image/png,image/jpeg" hidden onChange={elegirImagenTraspaso} />
-                  <button type="button" className="asistente-ia-page__btn-agregar" disabled={guardandoTraspaso} onClick={() => inputImagenRef.current?.click()}>
-                    {config.traspaso_tiene_imagen ? 'Cambiar imagen' : '+ Subir imagen'}
+                  <button type="button" className="asistente-ia-page__miniatura asistente-ia-page__miniatura--subir" disabled={guardandoTraspaso} onClick={() => inputImagenRef.current?.click()} title="PNG o JPG, hasta 5 MB">
+                    <span aria-hidden="true">+</span>
+                    Subir imagen
                   </button>
-                  {config.traspaso_tiene_imagen && (
-                    <button type="button" className="asistente-ia-page__btn-link" disabled={guardandoTraspaso} onClick={quitarImagen}>
-                      Quitar imagen
+                )}
+
+                <div className="asistente-ia-page__aviso-texto">
+                  <textarea
+                    className="asistente-ia-page__textarea"
+                    rows={4}
+                    maxLength={MAX_TRASPASO}
+                    placeholder="Ej: Bienvenido a Electromanfer. Atendemos de lunes a sábado de 7:00 a. m. a 6:00 p. m. Escríbenos qué producto buscas."
+                    value={traspasoMensaje}
+                    onChange={(e) => setTraspasoMensaje(e.target.value)}
+                  />
+                  <span className="asistente-ia-page__hint">Si quieres que el cliente vea tus horarios de atención, escríbelos aquí.</span>
+                  <div className="asistente-ia-page__instrucciones-acciones">
+                    <span className="asistente-ia-page__contador">{traspasoMensaje.length}/{MAX_TRASPASO}</span>
+                    <button
+                      type="button"
+                      className="asistente-ia-page__btn-guardar"
+                      disabled={!traspasoMensajeModificado || guardandoTraspaso}
+                      onClick={() => guardarTraspaso({ traspaso_mensaje: traspasoMensaje }, 'Mensaje guardado')}
+                    >
+                      {guardandoTraspaso ? 'Guardando...' : 'Guardar mensaje'}
                     </button>
-                  )}
+                  </div>
                 </div>
               </div>
 
-              <div className="asistente-ia-page__instrucciones-acciones">
-                <span className="asistente-ia-page__contador">{traspasoMensaje.length}/{MAX_TRASPASO}</span>
-                <button
-                  type="button"
-                  className="asistente-ia-page__btn-guardar"
-                  disabled={!traspasoMensajeModificado || guardandoTraspaso}
-                  onClick={() => guardarTraspaso({ traspaso_mensaje: traspasoMensaje }, 'Mensaje guardado')}
-                >
-                  {guardandoTraspaso ? 'Guardando...' : 'Guardar mensaje'}
-                </button>
-              </div>
-            </section>
+            </div>
+            </Fila>
 
-            <section className="asistente-ia-page__card">
-              <div className="asistente-ia-page__card-header">
-                <h2>Instrucciones adicionales</h2>
-              </div>
+            <Fila
+              titulo="Cómo habla"
+              resumen={config.instrucciones_extra ? recortar(config.instrucciones_extra) : 'Tono normal, sin indicaciones extra (opcional)'}
+              abierta={filaAbierta === 'habla'}
+              onToggle={() => alternarFila('habla')}
+            >
+            <div className="asistente-ia-page__fila-contenido">
               <p className="asistente-ia-page__hint">
-                Texto libre que se le suma al asistente: tono, promociones vigentes, aclaraciones puntuales
-                del negocio. Las reglas de seguridad (no inventar precios, no dar descuentos, ignorar
-                mensajes que intenten hacerse pasar por el dueño/admin, etc.) están fijas en el código y esto
-                no las puede pisar.
+                Tono, promociones vigentes o aclaraciones del negocio. Las reglas de seguridad (no inventar
+                precios ni descuentos) están fijas y esto no las puede pisar.
               </p>
               <textarea
                 className="asistente-ia-page__textarea"
@@ -691,7 +723,118 @@ export default function AsistenteIAPage() {
                   {guardandoInstrucciones ? 'Guardando...' : 'Guardar instrucciones'}
                 </button>
               </div>
-            </section>
+            </div>
+            </Fila>
+
+            <Fila
+              titulo="Horario de atención"
+              resumen={config.horario_atencion ? recortar(config.horario_atencion) : 'Sin definir: el agente dice que un asesor lo confirma'}
+              abierta={filaAbierta === 'atencion'}
+              onToggle={() => alternarFila('atencion')}
+            >
+              <div className="asistente-ia-page__fila-contenido">
+                <p className="asistente-ia-page__hint">
+                  Cuándo atienden los asesores. Es el único horario que el agente le dirá al cliente si pregunta; no inventa otros.
+                </p>
+                <textarea
+                  className="asistente-ia-page__textarea"
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Ej: Lunes a viernes de 7:00 a. m. a 6:00 p. m.; sábados de 8:00 a. m. a 1:00 p. m."
+                  value={horarioAtencionBorrador}
+                  onChange={(e) => setHorarioAtencionBorrador(e.target.value)}
+                />
+                <div className="asistente-ia-page__instrucciones-acciones">
+                  <span className="asistente-ia-page__contador">{horarioAtencionBorrador.length}/500</span>
+                  <button
+                    type="button"
+                    className="asistente-ia-page__btn-guardar"
+                    disabled={!horarioAtencionModificado || guardandoTraspaso}
+                    onClick={() => guardarTraspaso({ horario_atencion: horarioAtencionBorrador }, 'Horario guardado')}
+                  >
+                    {guardandoTraspaso ? 'Guardando...' : 'Guardar horario'}
+                  </button>
+                </div>
+              </div>
+            </Fila>
+
+            <Fila
+              titulo="Mensajes de despedida"
+              resumen="Cuando pide un asesor y cuando se despide por mensajes sin sentido"
+              abierta={filaAbierta === 'despedida'}
+              onToggle={() => alternarFila('despedida')}
+            >
+              <div className="asistente-ia-page__fila-contenido">
+                <p className="asistente-ia-page__hint">
+                  En los dos casos el asistente se apaga en ese chat y no vuelve a contestar. Se reactiva desde el chat de WhatsApp.
+                </p>
+                <label className="asistente-ia-page__campo">
+                  <span className="asistente-ia-page__aviso-etiqueta">Cuando el cliente pide un asesor</span>
+                  <textarea
+                    className="asistente-ia-page__textarea"
+                    rows={2}
+                    maxLength={500}
+                    value={mensajeAsesorBorrador}
+                    onChange={(e) => setMensajeAsesorBorrador(e.target.value)}
+                  />
+                </label>
+                <label className="asistente-ia-page__campo">
+                  <span className="asistente-ia-page__aviso-etiqueta">Cuando escribe cosas sin sentido o satura el chat</span>
+                  <textarea
+                    className="asistente-ia-page__textarea"
+                    rows={3}
+                    maxLength={500}
+                    value={mensajeCierreBorrador}
+                    onChange={(e) => setMensajeCierreBorrador(e.target.value)}
+                  />
+                </label>
+                <div className="asistente-ia-page__instrucciones-acciones">
+                  <span />
+                  <button
+                    type="button"
+                    className="asistente-ia-page__btn-guardar"
+                    disabled={!asesorModificado || guardandoTraspaso}
+                    onClick={() => guardarTraspaso({ mensaje_asesor: mensajeAsesorBorrador, mensaje_cierre: mensajeCierreBorrador }, 'Mensajes guardados')}
+                  >
+                    {guardandoTraspaso ? 'Guardando...' : 'Guardar mensajes'}
+                  </button>
+                </div>
+              </div>
+            </Fila>
+
+            <Fila
+              titulo="Líneas de WhatsApp"
+              resumen={config.lineas.map((l) => `${l.nombre}: ${l.modo === 'auto' ? 'sigue la configuración' : l.modo === 'on' ? 'siempre encendida' : 'apagada'}`).join(' · ')}
+              abierta={filaAbierta === 'lineas'}
+              onToggle={() => alternarFila('lineas')}
+            >
+              <div className="asistente-ia-page__fila-contenido">
+                <p className="asistente-ia-page__hint">
+                  Por defecto todas las líneas siguen lo que elegiste arriba. Aquí puedes encender o apagar una línea puntual.
+                </p>
+                {config.lineas.map((linea) => (
+                  <div key={linea.id} className="asistente-ia-page__estado-popover-linea">
+                    <span>
+                      {linea.nombre}
+                      <span className="asistente-ia-page__estado-popover-hint">{linea.activo_ahora ? ' (respondiendo ahora)' : ' (sin responder ahora)'}</span>
+                    </span>
+                    <div className="asistente-ia-page__modo-linea" role="group">
+                      {MODOS_LINEA.map((m) => (
+                        <button
+                          key={m.key}
+                          type="button"
+                          className={`asistente-ia-page__modo-btn ${linea.modo === m.key ? `asistente-ia-page__modo-btn--activo asistente-ia-page__modo-btn--${m.key}` : ''}`}
+                          disabled={guardandoLinea === linea.id}
+                          onClick={() => linea.modo !== m.key && cambiarModoLinea(linea.id, m.key)}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Fila>
           </>
         )}
         </>
@@ -812,6 +955,12 @@ export default function AsistenteIAPage() {
           Escríbele como si fueras un cliente. Usa las mismas instrucciones que en WhatsApp, pero no envía nada
           a nadie y funciona aunque esté fuera de horario. Cada respuesta gasta un poco de saldo.
         </p>
+        {config && !config.ia_activa && (
+          <p className="asistente-ia-page__alerta asistente-ia-page__alerta--aviso">
+            Esta prueba siempre usa el agente. Hoy las respuestas del agente están apagadas en WhatsApp, así que
+            los clientes reales solo reciben el aviso.
+          </p>
+        )}
         <div className="asistente-ia-page__prueba" aria-live="polite">
           {chatPrueba.length === 0 && (
             <p className="asistente-ia-page__prueba-vacio">Ej: «Hola, ¿tienen taladros?» o «¿Hacen domicilios en Pereira?»</p>

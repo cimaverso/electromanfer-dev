@@ -12,25 +12,36 @@ class BotLineaEstado(BaseModel):
 
 
 class BotConfigResponse(BaseModel):
-    horario_activo: bool
-    horario_reglas: list
+    cuando: Literal["siempre", "horario", "apagado"]
+    horario_general: dict
+    horario_especial: Optional[dict] = None
     saldo_usd: float
     recargas_usd: float
     saldo_minimo_usd: float
     saldo_agotado: bool
     instrucciones_extra: str
-    traspaso_activo: bool
     traspaso_mensaje: str
     traspaso_tiene_imagen: bool
+    aviso_activo: bool
+    ia_activa: bool
+    mensaje_asesor: str
+    mensaje_cierre: str
+    horario_atencion: str
     lineas: list[BotLineaEstado]
 
 
 class BotConfigUpdate(BaseModel):
-    horario_activo: Optional[bool] = None
-    horario_reglas: Optional[list] = None
+    cuando: Optional[Literal["siempre", "horario", "apagado"]] = None
+    horario_general: Optional[dict] = None
+    horario_especial: Optional[dict] = None
+    quitar_horario_especial: Optional[bool] = None
     instrucciones_extra: Optional[str] = Field(default=None, max_length=1500)
-    traspaso_activo: Optional[bool] = None
     traspaso_mensaje: Optional[str] = Field(default=None, max_length=1000)
+    aviso_activo: Optional[bool] = None
+    ia_activa: Optional[bool] = None
+    mensaje_asesor: Optional[str] = Field(default=None, max_length=500)
+    mensaje_cierre: Optional[str] = Field(default=None, max_length=500)
+    horario_atencion: Optional[str] = Field(default=None, max_length=500)
 
 
 class BotLineaOverrideRequest(BaseModel):
